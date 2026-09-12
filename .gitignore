@@ -1,0 +1,11 @@
+.DS_Store
+.env*
+/tmp/
+
+# app build/test artifacts
+node_modules/
+app/out/
+app/dist/
+app/release/
+app/test-results/
+app/playwright-report/

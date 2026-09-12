@@ -1,0 +1,245 @@
+{
+  "graph": {
+    "id": "graph-fanout",
+    "nodes": [
+      {
+        "id": "node-source",
+        "agent": "zcode",
+        "label": "Source",
+        "prompt": "Prepare the payload.",
+        "inputs": [],
+        "output": {
+          "id": "src-out",
+          "kind": "json"
+        }
+      },
+      {
+        "id": "node-w1",
+        "agent": "codex",
+        "label": "Worker A",
+        "prompt": "Score segment A.",
+        "inputs": [
+          {
+            "id": "src-out",
+            "kind": "json"
+          }
+        ],
+        "output": {
+          "id": "w1-out",
+          "kind": "json"
+        }
+      },
+      {
+        "id": "node-w2",
+        "agent": "codex",
+        "label": "Worker B",
+        "prompt": "Score segment B.",
+        "inputs": [
+          {
+            "id": "src-out",
+            "kind": "json"
+          }
+        ],
+        "output": {
+          "id": "w2-out",
+          "kind": "json"
+        }
+      },
+      {
+        "id": "node-w3",
+        "agent": "codex",
+        "label": "Worker C",
+        "prompt": "Score segment C.",
+        "inputs": [
+          {
+            "id": "src-out",
+            "kind": "json"
+          }
+        ],
+        "output": {
+          "id": "w3-out",
+          "kind": "json"
+        }
+      },
+      {
+        "id": "node-join",
+        "agent": "claude",
+        "label": "Reduce",
+        "prompt": "Merge the three scores.",
+        "inputs": [
+          {
+            "id": "w1-in",
+            "kind": "json"
+          },
+          {
+            "id": "w2-in",
+            "kind": "json"
+          },
+          {
+            "id": "w3-in",
+            "kind": "json"
+          }
+        ],
+        "output": {
+          "id": "join-out",
+          "kind": "json"
+        }
+      }
+    ]
+  },
+  "steps": [
+    {
+      "afterMs": 0,
+      "type": "node-status",
+      "nodeId": "node-source",
+      "status": "queued"
+    },
+    {
+      "afterMs": 5,
+      "type": "node-status",
+      "nodeId": "node-source",
+      "status": "running"
+    },
+    {
+      "afterMs": 5,
+      "type": "node-log",
+      "nodeId": "node-source",
+      "level": "info",
+      "line": "source emitting 3 segments"
+    },
+    {
+      "afterMs": 5,
+      "type": "node-status",
+      "nodeId": "node-source",
+      "status": "ok"
+    },
+    {
+      "afterMs": 5,
+      "type": "node-status",
+      "nodeId": "node-w1",
+      "status": "queued"
+    },
+    {
+      "afterMs": 5,
+      "type": "node-status",
+      "nodeId": "node-w2",
+      "status": "queued"
+    },
+    {
+      "afterMs": 5,
+      "type": "node-status",
+      "nodeId": "node-w3",
+      "status": "queued"
+    },
+    {
+      "afterMs": 5,
+      "type": "node-status",
+      "nodeId": "node-w1",
+      "status": "running"
+    },
+    {
+      "afterMs": 5,
+      "type": "node-log",
+      "nodeId": "node-w1",
+      "level": "info",
+      "line": "worker 1 scoring segment"
+    },
+    {
+      "afterMs": 5,
+      "type": "node-status",
+      "nodeId": "node-w2",
+      "status": "running"
+    },
+    {
+      "afterMs": 5,
+      "type": "node-log",
+      "nodeId": "node-w2",
+      "level": "info",
+      "line": "worker 2 scoring segment"
+    },
+    {
+      "afterMs": 5,
+      "type": "node-status",
+      "nodeId": "node-w3",
+      "status": "running"
+    },
+    {
+      "afterMs": 5,
+      "type": "node-log",
+      "nodeId": "node-w3",
+      "level": "info",
+      "line": "worker 3 scoring segment"
+    },
+    {
+      "afterMs": 5,
+      "type": "node-usage",
+      "nodeId": "node-w1",
+      "tokens": 8001,
+      "costUsd": 0.03
+    },
+    {
+      "afterMs": 5,
+      "type": "node-usage",
+      "nodeId": "node-w2",
+      "tokens": 8002,
+      "costUsd": 0.03
+    },
+    {
+      "afterMs": 5,
+      "type": "node-usage",
+      "nodeId": "node-w3",
+      "tokens": 8003,
+      "costUsd": 0.03
+    },
+    {
+      "afterMs": 5,
+      "type": "node-status",
+      "nodeId": "node-w1",
+      "status": "ok"
+    },
+    {
+      "afterMs": 5,
+      "type": "node-status",
+      "nodeId": "node-w2",
+      "status": "ok"
+    },
+    {
+      "afterMs": 5,
+      "type": "node-status",
+      "nodeId": "node-w3",
+      "status": "ok"
+    },
+    {
+      "afterMs": 5,
+      "type": "node-status",
+      "nodeId": "node-join",
+      "status": "queued"
+    },
+    {
+      "afterMs": 5,
+      "type": "node-status",
+      "nodeId": "node-join",
+      "status": "running"
+    },
+    {
+      "afterMs": 5,
+      "type": "node-log",
+      "nodeId": "node-join",
+      "level": "info",
+      "line": "reducing 3 worker payloads"
+    },
+    {
+      "afterMs": 5,
+      "type": "node-usage",
+      "nodeId": "node-join",
+      "tokens": 20000,
+      "costUsd": 0.09
+    },
+    {
+      "afterMs": 5,
+      "type": "node-status",
+      "nodeId": "node-join",
+      "status": "ok"
+    }
+  ]
+}

@@ -1,0 +1,161 @@
+{
+  "graph": {
+    "id": "graph-gated-pipeline",
+    "nodes": [
+      {
+        "id": "node-source",
+        "agent": "zcode",
+        "label": "Source",
+        "prompt": "Prepare the payload.",
+        "inputs": [],
+        "output": {
+          "id": "src-out",
+          "kind": "json"
+        }
+      },
+      {
+        "id": "node-check",
+        "agent": "claude",
+        "label": "Checker",
+        "prompt": "Score the payload against the rubric (0-10).",
+        "inputs": [
+          {
+            "id": "src-out",
+            "kind": "json"
+          }
+        ],
+        "output": {
+          "id": "check-out",
+          "kind": "json"
+        }
+      },
+      {
+        "id": "node-publish",
+        "agent": "claude",
+        "label": "Publish",
+        "prompt": "Publish the artifact.",
+        "inputs": [
+          {
+            "id": "check-out",
+            "kind": "json"
+          }
+        ],
+        "output": {
+          "id": "pub-out",
+          "kind": "json"
+        }
+      }
+    ],
+    "gates": [
+      {
+        "at": "node-check",
+        "blocks": "node-publish",
+        "minScore": 8
+      }
+    ]
+  },
+  "steps": [
+    {
+      "afterMs": 0,
+      "type": "node-status",
+      "nodeId": "node-source",
+      "status": "queued"
+    },
+    {
+      "afterMs": 5,
+      "type": "node-status",
+      "nodeId": "node-source",
+      "status": "running"
+    },
+    {
+      "afterMs": 5,
+      "type": "node-log",
+      "nodeId": "node-source",
+      "level": "info",
+      "line": "source payload ready"
+    },
+    {
+      "afterMs": 5,
+      "type": "node-usage",
+      "nodeId": "node-source",
+      "tokens": 5000,
+      "costUsd": 0.05
+    },
+    {
+      "afterMs": 5,
+      "type": "node-status",
+      "nodeId": "node-source",
+      "status": "ok"
+    },
+    {
+      "afterMs": 5,
+      "type": "node-status",
+      "nodeId": "node-check",
+      "status": "queued"
+    },
+    {
+      "afterMs": 5,
+      "type": "node-status",
+      "nodeId": "node-check",
+      "status": "running"
+    },
+    {
+      "afterMs": 5,
+      "type": "node-log",
+      "nodeId": "node-check",
+      "level": "info",
+      "line": "scoring payload against the rubric"
+    },
+    {
+      "afterMs": 5,
+      "type": "node-usage",
+      "nodeId": "node-check",
+      "tokens": 4000,
+      "costUsd": 0.04,
+      "attempt": 1
+    },
+    {
+      "afterMs": 5,
+      "type": "node-result",
+      "nodeId": "node-check",
+      "score": 6,
+      "attempt": 1
+    },
+    {
+      "afterMs": 5,
+      "type": "node-usage",
+      "nodeId": "node-check",
+      "tokens": 4200,
+      "costUsd": 0.042,
+      "attempt": 2
+    },
+    {
+      "afterMs": 5,
+      "type": "node-result",
+      "nodeId": "node-check",
+      "score": 7,
+      "attempt": 2
+    },
+    {
+      "afterMs": 5,
+      "type": "node-usage",
+      "nodeId": "node-check",
+      "tokens": 4100,
+      "costUsd": 0.041,
+      "attempt": 3
+    },
+    {
+      "afterMs": 5,
+      "type": "node-result",
+      "nodeId": "node-check",
+      "score": 7,
+      "attempt": 3
+    },
+    {
+      "afterMs": 5,
+      "type": "node-status",
+      "nodeId": "node-check",
+      "status": "ok"
+    }
+  ]
+}
