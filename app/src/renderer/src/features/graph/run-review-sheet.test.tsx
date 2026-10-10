@@ -163,11 +163,12 @@ test('Cancel closes the sheet without running', () => {
   expect(onConfirm).not.toHaveBeenCalled()
 })
 
-test('Run states the node count and estimate', () => {
+test('Run states the node count and the authored token budget (never a price)', () => {
   renderSheet({ gates: 0 })
   const run = screen.getByTestId('run-review-confirm')
   expect(run).toHaveTextContent('Run 2 nodes')
-  expect(run).toHaveTextContent('est')
+  expect(run).toHaveTextContent('≤ 3.5k tok budget')
+  expect(run).not.toHaveTextContent('$')
 })
 
 test('cards name the agent and model when set', () => {

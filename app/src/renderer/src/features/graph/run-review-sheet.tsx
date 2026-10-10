@@ -33,8 +33,16 @@ export interface RunReviewSheetProps {
   onCancel: () => void
 }
 
-/** Per-1k-token estimate used for the footer's honest cost figure. */
-const EST_COST_PER_1K = 0.002
+/** Harness pricing is not fetchable (no catalog channel exposes it), so the
+ *  footer states the AUTHORED token budget — a real, checkable limit — and
+ *  never an invented dollar figure. */
+function budgetLabel(totalTokens: number): string {
+  if (totalTokens >= 1000) {
+    const k = totalTokens / 1000
+    return `${Number.isInteger(k) ? k : k.toFixed(1)}k`
+  }
+  return String(totalTokens)
+}
 
 const SectionCard = ({ title, testid, children }: { title: string; testid?: string; children: React.ReactNode }) => (
   <div className="rounded-lg border bg-background/60 p-3" data-testid={testid}>
@@ -58,7 +66,6 @@ export const RunReviewSheet = observer(function RunReviewSheet({
 }: RunReviewSheetProps) {
   const nodeCount = cards.length
   const totalBudget = Object.values(nodeBudgets).reduce((sum, n) => sum + n, 0)
-  const estimate = (totalBudget / 1000) * EST_COST_PER_1K
   // Interactive live runs cannot produce checker verdicts yet — the host
   // refuses them, so the review blocks the confirm early (truthful UI).
   const liveGatesUnsupported = live && gates > 0
@@ -213,7 +220,7 @@ export const RunReviewSheet = observer(function RunReviewSheet({
             disabled={!confirmEnabled}
             onClick={onConfirm}
           >
-            Run {nodeCount} nodes · est ${estimate.toFixed(2)}
+            Run {nodeCount} nodes{totalBudget > 0 ? ` · ≤ ${budgetLabel(totalBudget)} tok budget` : ''}
           </Button>
           {liveGatesUnsupported && (
             <span data-testid="run-review-gates-hint" className="text-[11px] text-status-orange">
