@@ -116,8 +116,8 @@ export function createPtyDriver(options: PtyDriverOptions): RunDriver {
   const timeoutMs = options.timeoutMs ?? DEFAULT_NODE_TIMEOUT_MS
   return {
     runNode(emit, signal, nodeId, _attempt, inputs = []) {
-      // A filesystem path that does not exist must not spawn a child (same law
-      // as cli-driver; node-pty surfaces ENOENT inconsistently across platforms).
+      // A filesystem path that does not exist must not spawn a child —
+      // node-pty surfaces ENOENT inconsistently across platforms.
       if (path.isAbsolute(command) && !fs.existsSync(command)) {
         return Promise.reject(new Error(`pty-driver: executable not found: ${command}`))
       }

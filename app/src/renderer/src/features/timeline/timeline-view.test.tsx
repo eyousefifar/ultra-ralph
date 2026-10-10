@@ -157,7 +157,7 @@ describe('TimelineView actionable failures (M1)', () => {
   it('a missing-executable host error is visible as run-error', () => {
     runStore.handleEvent({
       kind: 'error',
-      message: 'cli-driver: executable not found: /no/such/ultra-cli',
+      message: 'run-host: executable not found: /no/such/ultra-cli',
     })
     render(<TimelineView />)
     expect(screen.getByTestId('run-error')).toHaveTextContent(/executable not found/i)
@@ -165,14 +165,14 @@ describe('TimelineView actionable failures (M1)', () => {
   })
 
   it('a timed-out host error is visible as run-error', () => {
-    runStore.handleEvent({ kind: 'error', message: 'cli-driver: node timed out after 150ms' })
+    runStore.handleEvent({ kind: 'error', message: 'run-host: node timed out after 150ms' })
     render(<TimelineView />)
     expect(screen.getByTestId('run-error')).toHaveTextContent(/timed out/i)
     expect(screen.queryByTestId('run-cancelled')).not.toBeInTheDocument()
   })
 
   it('a provider-failed host error is visible as run-error', () => {
-    runStore.handleEvent({ kind: 'error', message: 'cli-driver: provider failed (exit code 3)' })
+    runStore.handleEvent({ kind: 'error', message: 'run-host: provider failed (exit code 3)' })
     render(<TimelineView />)
     expect(screen.getByTestId('run-error')).toHaveTextContent(/provider failed/i)
     expect(screen.queryByTestId('run-cancelled')).not.toBeInTheDocument()

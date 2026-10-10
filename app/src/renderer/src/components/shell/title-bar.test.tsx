@@ -90,7 +90,7 @@ test('a start-failure host error is visible next to the Run control', () => {
 test('a missing-executable host error is visible as start-error', () => {
   runStore.handleEvent({
     kind: 'error',
-    message: 'cli-driver: executable not found: /no/such/ultra-cli',
+    message: 'run-host: executable not found: /no/such/ultra-cli',
   })
   renderBar()
   expect(screen.getByTestId('start-error')).toHaveTextContent(/executable not found/i)
@@ -98,13 +98,13 @@ test('a missing-executable host error is visible as start-error', () => {
 })
 
 test('a timed-out host error is visible as start-error', () => {
-  runStore.handleEvent({ kind: 'error', message: 'cli-driver: node timed out after 150ms' })
+  runStore.handleEvent({ kind: 'error', message: 'run-host: node timed out after 150ms' })
   renderBar()
   expect(screen.getByTestId('start-error')).toHaveTextContent(/timed out/i)
 })
 
 test('a provider-failed host error is visible as start-error', () => {
-  runStore.handleEvent({ kind: 'error', message: 'cli-driver: provider failed (exit code 3)' })
+  runStore.handleEvent({ kind: 'error', message: 'run-host: provider failed (exit code 3)' })
   renderBar()
   expect(screen.getByTestId('start-error')).toHaveTextContent(/provider failed/i)
   expect(screen.getByTestId('start-error')).toHaveTextContent('3')

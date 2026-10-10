@@ -15,8 +15,8 @@ import { spawn as ptySpawn, type IPty } from '@lydell/node-pty'
  * - Attach replays the ring before live chunks flow; only the newest token may
  *   install the sink — a stale DETACH or ATTACH completing late must not
  *   remove/replace the live sink (the race that blanked terminals in the variant).
- * - Kill law (cli-driver group law + graceful-first): `\x03` via the line
- *   discipline, 500 ms grace, then the whole process group, then wait for exit.
+ * - Kill law (graceful-first): `\x03` via the line discipline, 500 ms grace,
+ *   then the whole process group, then wait for exit.
  */
 
 const RING_CAP_BYTES = 4 * 1024 * 1024
@@ -308,7 +308,7 @@ export function createPtyRegistry(events: PtyRegistryEvents): {
   }
 
   /** node-pty spawns the child as a session leader: the negative pid targets
-   *  its whole process group, mirroring cli-driver's group law. */
+   *  its whole process group. */
   function killSignal(pty: IPty, signal: NodeJS.Signals): void {
     if (pty.pid === undefined) return
     try {
