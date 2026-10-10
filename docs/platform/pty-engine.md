@@ -12,7 +12,7 @@
 | Layer | Pick | Why |
 |---|---|---|
 | PTY | **`@lydell/node-pty`** (prebuilt N-API fork of `node-pty`; v1.1.0 stable) | Ships prebuilt **N-API** binaries — no `@electron/rebuild`, works across Node/Electron versions; ConPTY on Windows, forkpty on macOS/Linux. Upstream `node-pty` requires per-Electron-version native rebuilds. |
-| Where it runs | **`run-host`** (our existing `utilityProcess`) | Same process that already spawns agent CLIs (`cli-driver.ts`) and owns the NDJSON contract; isolates the native module from the main process; survives window retarget (relay + event replay already exist). |
+| Where it runs | **`run-host`** (our existing `utilityProcess`) | The process that owns agent sessions (`pty-registry.ts` / `pty-driver.ts`); isolates the native module from the main process; survives window retarget (relay + event replay already exist). |
 | Bundling | esbuild `--external:@lydell/node-pty` in the run-host bundle step + runtime `require`; `electron-builder` `asarUnpack: **/node_modules/@lydell/node-pty/**` (both shipped in `package.json`/`electron-builder.yml`) | Native `.node` binaries cannot be bundled into the CJS archive; they must load from the real filesystem. |
 | Transport | Dedicated `ultra:pty:data` `webContents.send` (base64-free: **`Uint8Array` survives structuredClone natively** — verified end to end through utilityProcess port → main IPC → renderer — do NOT base64; that was a Tauri-IPC wart) + `ultra:pty:ack/write/resize/kill` ipcRenderer sends | `webContents.send` is ordered per-channel; matches the existing `ultra:event` firehose pattern. |
 | Renderer | **`@xterm/xterm` 6.0.0** + matched addons | See [terminal-ui.md](terminal-ui.md). |
@@ -71,11 +71,12 @@ beat FSEvents in the variant's tests.
 
 ## 5. Kill & reaping
 
-Our process-group law already exists in `cli-driver.ts` (`detached` + `process.kill(-pid)` +
-ESRCH poll). PTY sessions follow it, with one addition: **graceful-first** — write `\x03`
+Our process-group law (child spawned as a session leader: `process.kill(-pid)` +
+ESRCH tolerance) lives in `pty-registry.ts`. It is **graceful-first** — write `\x03`
 (SIGINT via line discipline), 500 ms grace, then SIGTERM to the group, then SIGKILL, then always
 wait (capped) for the exit event (no zombies). Ctrl+C alone often terminates the child; "no such
-process" from the killer is success. (Implemented in `pty-registry.ts`.)
+process" from the killer is success. (The retired NDJSON `cli-driver.ts` that predated it was
+removed in the 2026-10-11 audit — dead code with no production caller.)
 
 ## 6. Testing strategy (fixtures-as-specs)
 
@@ -111,7 +112,9 @@ process" from the killer is success. (Implemented in `pty-registry.ts`.)
   harness REACTED to Enter (output growth) and re-send — see §3.
 - **Bun is not Node (this machine)**: `~/.bun/bin/node` shadows Homebrew's real Node; under Bun,
   `@lydell/node-pty` spawns fine but delivers NO data events. Run vitest/Playwright with
-  `/opt/homebrew/bin/node` (or put it first on PATH) whenever a test touches the PTY.
+  `/opt/homebrew/bin/node` (or put it first on PATH) whenever a test touches the PTY. The
+  `test:*` scripts now refuse the shim up front (`scripts/check-node.mjs`;
+  `ULTRA_ALLOW_BUN=1` overrides).
 - **Subscribe before the first session exists**: the renderer's pty store and byte pool must
   init at shell mount — the first `pty-session`/ring replay of a run otherwise lands before the
   Execution tab has ever mounted and is lost.

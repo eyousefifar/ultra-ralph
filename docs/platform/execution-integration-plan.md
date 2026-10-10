@@ -11,8 +11,9 @@
 
 Locked decisions (with the operator):
 1. **Interactive IS the live mode.** `mode: 'live'` spawns each agent node's harness inside a
-   real PTY (`pty-driver.ts`); `cli-driver.ts` stays as the unit-tested process-law reference
-   with no production caller. No per-run toggle.
+   real PTY (`pty-driver.ts`). No per-run toggle. (The retired NDJSON `cli-driver.ts` — no
+   production caller, no real CLI ever spoke the protocol — was deleted in the 2026-10-11
+   audit; its process laws live on, unit-tested, in `pty-registry.ts`.)
 2. **Gates are refused in live runs** ("interactive live runs do not support gates yet") until
    checker verdicts can be extracted — the review sheet blocks confirm early; mock fixtures keep
    the full gate/refine loop.
@@ -49,7 +50,7 @@ Where the code landed:
 | Driver contract | `app/src/shared/run-host/run-engine-types.ts` (`RunDriver`) | `pty-driver` implements the same interface alongside `cli-driver.ts` — the engine stays unaware of transport. |
 | CLI resolution | `app/src/run-host/live-routing.ts` (`ULTRA_LIVE_CLI*`) | Reused verbatim to resolve harness binaries (now the real interactive CLIs). |
 | Event firehose | `ultra:event` + `run-host-replay.ts` | Terminal bytes get a dedicated ordered channel (`ultra:pty:data`) with the same replay-on-retarget discipline; control events (state, exit) ride the `ultra:pty` metadata channel. |
-| Process law | `cli-driver.ts` group-kill + ESRCH poll | Reused for PTY sessions with graceful-first (`\x03` → grace → SIGTERM → SIGKILL → wait). |
+| Process law | `pty-registry.ts` group-kill (`\x03` → grace → SIGTERM → SIGKILL → wait, capped exit wait) | The only process law in the tree since the 2026-10-11 audit removed the unused `cli-driver.ts`. |
 | Run surface | `features/timeline/` (`timeline-view`, `log-table`) | Execution tab siblings them: live terminal per running node, session chips mirror `status-chips.tsx` colors. |
 | Shell chrome | `components/shell/` (52 px TitleBar tabs, IconRail) | Pop-out windows (next round) reuse the window label routing idea: `agent-<sessionId>` windows render the same `TerminalView` bound by session. |
 | Testing | `e2e/fixtures.ts` (fakes via `ULTRA_LIVE_CLI_*`), vitest co-located suites | Fakes speak PTY (`e2e/pty-fakes.ts`, `fixtures/fake-*.sh`); buffer assertions via the dev-only term-text hook. |
@@ -86,13 +87,27 @@ Where the code landed:
   manual checks.)
 
 ### Phase D — Detection + gates integration (next round)
-- Codex notify wiring (`CODEX_HOME` per node, canonicalized trust), Claude `--settings` hooks,
-  zcode OSC 9 + session-DB payload extraction (research recorded in pty-engine.md §4), Grok
-  stability tier (`@xterm/headless` grid hashing in run-host), Gemini research.
+
+Priority order (2026-10-11 audit re-cut: highest automation value per hour first — zcode is
+harness we control, so it unblocks completion + waiting_user + payload extraction with zero
+scraping; Grok's screen-stability tier is the most expensive and stays last):
+
+1. **zcode** — OSC 9 turn-complete + `waiting_user` dialog detection + session-DB payload
+   extraction (research recorded in pty-engine.md §4). First fully automated real node.
+2. **Codex** — per-node `CODEX_HOME` with generated `config.toml`, `notify` events,
+   canonicalized trust paths.
+3. **Claude** — session-scoped `--settings` hooks (`Stop`, `Notification`).
+4. **Grok** — `@xterm/headless` grid-hash stability tier (only if still needed).
+5. Gemini — unresearched; on request only.
+
+Then:
 - `waiting_user` status badges from the adapters; operator-completion demotes to a fallback.
 - Gates: verdict extraction (checker verdict line convention) so `node-result` flows and the
-  refine loop works interactively; then re-enable gates in live runs.
-- Unattended escape hatch: zcode `-p --json` / codex `approval_policy = "never"` per node.
+  refine loop works interactively; then re-enable gates in live runs. **This is the audit's
+  acceptance criterion for Phase D: a real gated multi-node graph runs end-to-end.**
+- Unattended per-node mode promoted from escape hatch to first-class: zcode `-p --json` /
+  codex `approval_policy = "never"` — the PTY becomes the *watched* variant of an autonomous
+  run, not the only mode.
 - **Exit:** real codex + grok + zcode end-to-end: prompt dispatched once → completion detected →
   gate flow unchanged → transcript + workspace retention exactly as today.
 
