@@ -16,9 +16,13 @@ export interface ModelCatalogState {
 class ModelsStore {
   readonly catalogs = observable.map<string, ModelCatalogState>({}, { deep: false })
   private fetching = new Set<string>()
+  /** Bumped by resetForTest: a fetch racing a reset must not resurrect a
+   *  stale catalog into the next test. */
+  private epoch = 0
 
   /** Tests: drop all cached catalogs. */
   resetForTest(): void {
+    this.epoch += 1
     this.catalogs.clear()
     this.fetching.clear()
   }
@@ -34,24 +38,37 @@ class ModelsStore {
     if (this.catalogs.has(agent) || this.fetching.has(agent) || typeof window === 'undefined' || !window.ultra?.config?.models) return
     this.fetching.add(agent)
     this.catalogs.set(agent, { status: 'loading', options: [] })
+    const runEpoch = this.epoch
     void window.ultra.config
       .models!(agent)
-      .then(
-        action((result: { models: Array<{ id: string; displayName?: string; isDefault?: boolean }>; unavailable?: string }) => {
-          this.fetching.delete(agent)
+      .then((result: { models: Array<{ id: string; displayName?: string; isDefault?: boolean }>; unavailable?: string }) => {
+        this.settle(runEpoch, agent, () => {
           if (result.unavailable !== undefined && result.models.length === 0) {
             this.catalogs.set(agent, { status: 'unavailable', options: [], unavailable: result.unavailable })
             return
           }
           this.catalogs.set(agent, { status: 'ready', options: result.models })
-        }),
-      )
-      .catch(
-        action(() => {
-          this.fetching.delete(agent)
+        })
+      })
+      .catch(() => {
+        this.settle(runEpoch, agent, () => {
           this.catalogs.set(agent, { status: 'unavailable', options: [], unavailable: 'model catalog fetch failed' })
-        }),
-      )
+        })
+      })
+  }
+
+  /** Single settle path for async fetches. A settle landing after the test
+   *  file's teardown surfaced once (observed 2026-10-10) as an unhandled
+   *  error that failed the WHOLE inspector test file — so settle is
+   *  epoch-guarded (stale fetches are dropped) and cannot throw. */
+  private settle(runEpoch: number, agent: string, apply: () => void): void {
+    this.fetching.delete(agent)
+    if (runEpoch !== this.epoch) return
+    try {
+      action(apply)()
+    } catch {
+      /* environmental teardown — the next ensure() refetches */
+    }
   }
 
   /** The chosen id must still exist in the catalog; unknown ids (authored
