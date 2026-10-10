@@ -6,17 +6,26 @@ import { nextCheckpointManifest } from './checkpoints'
 import { seedIsolatedWorkspace } from './project-workspace'
 import { retainWorkspaces } from './workspace-diff'
 import { materializeSkills } from '../shared/forge/materialize'
-import { ControlRequest, WorkspaceRetainedNotice, type StartRunRequestT } from '../shared/contracts/protocol'
+import { ControlRequest, PtyHostMessage, WorkspaceRetainedNotice, type StartRunRequestT } from '../shared/contracts/protocol'
+import { PtyControlRequest } from '../shared/contracts/pty'
+import { ModelsNotice, type ListModelsRequestT, type ModelOptionT } from '../shared/contracts/models'
+import { fetchModelCatalog } from './model-catalog'
 import type { GraphDefT, GraphNodeT } from '../shared/contracts/graph'
 import { createMockDriver, loadMockScript } from '../shared/run-host/mock-player'
-import { createCliDriver } from './cli-driver'
 import { resolveLiveRoute } from './live-routing'
+import { createPtyRegistry } from './pty-registry'
+import { createPtyDriver } from './pty-driver'
 import { createRunEngine, type RunEngine, type RunNodeInput } from '../shared/run-host/run-engine'
 import type { RunEventT } from '../shared/contracts/run'
 
 // Run-host entry, forked via utilityProcess.fork (out/main/run-host.cjs — CJS:
 // utilityProcess loads CommonJS even under a "type": "module" app). Control and the
 // event firehose both flow over parentPort; main relays to the renderer.
+// Live runs are INTERACTIVE (docs/platform/pty-engine.md): each agent node's
+// harness CLI runs inside a PTY owned by this process; the renderer attaches to
+// the session and both watches the harness and answers its questions. PTY
+// control requests (attach/detach/write/resize/ack/kill) arrive on the same
+// port alongside run control.
 const port = process.parentPort
 let current: RunEngine | null = null
 let currentRunId: string | null = null
@@ -34,9 +43,64 @@ let shuttingDown = false
 
 port.on('message', (event: { data: unknown }) => {
   const msg: unknown = event.data
+  if (Value.Check(PtyControlRequest, msg)) {
+    handlePtyControl(msg)
+    return
+  }
   if (!Value.Check(ControlRequest, msg)) return
   handleControl(msg)
 })
+
+/** Session registry, module-lifetime: sessions must stay attachable AFTER a
+ *  run settles (ring replay of the transcript) until the next run resets the
+ *  records — a window opening the Execution tab late must never find its
+ *  attach refused. */
+const ptyRegistry = createPtyRegistry({
+  onState: (info, detail) => postPty({
+    kind: 'pty-session',
+    runId: info.runId,
+    sessionId: info.sessionId,
+    nodeId: info.nodeId,
+    agent: info.agent,
+    state: info.state,
+    ...(detail !== undefined ? { detail } : {}),
+  }),
+  onAttached: (sessionId, token, cols, rows) => postPty({ kind: 'pty-attached', sessionId, token, cols, rows }),
+  onDataChunk: (sessionId, seq, chunk) => postPty({ kind: 'pty-data', sessionId, seq, chunk }),
+})
+
+function handlePtyControl(msg: unknown): void {
+  const req = msg as { kind: string; sessionId: string }
+  if (req.kind === 'pty-attach') ptyRegistry.attach(req.sessionId)
+  else if (req.kind === 'pty-detach') ptyRegistry.detach(req.sessionId, (msg as { token: string }).token)
+  else if (req.kind === 'pty-write') ptyRegistry.write(req.sessionId, (msg as { bytes: Uint8Array }).bytes)
+  else if (req.kind === 'pty-resize') {
+    const r = msg as { cols: number; rows: number }
+    ptyRegistry.resize(req.sessionId, r.cols, r.rows)
+  } else if (req.kind === 'pty-ack') ptyRegistry.ack(req.sessionId, (msg as { bytes: number }).bytes)
+  else if (req.kind === 'pty-kill') ptyRegistry.kill(req.sessionId)
+}
+
+/** Post a PTY notice to main only when it satisfies the contract — the same
+ *  emit-time validation discipline the run engine applies to RunEvents. */
+function postPty(msg: unknown): void {
+  if (!Value.Check(PtyHostMessage, msg)) return
+  port.postMessage(msg)
+}
+
+/** Model-catalog fetches are reqId-correlated: the reply goes back to main,
+ *  which resolves the pending renderer invoke. Never the event firehose. */
+async function listModels(req: ListModelsRequestT): Promise<void> {
+  let models: ModelOptionT[] = []
+  let error: string | null = null
+  try {
+    models = await fetchModelCatalog(req.agent, process.env as Record<string, string | undefined>)
+  } catch (err) {
+    error = String(err instanceof Error ? err.message : err).slice(0, 200)
+  }
+  const notice = { kind: 'models' as const, reqId: req.reqId, agent: req.agent, models, ...(error !== null ? { error } : {}) }
+  if (Value.Check(ModelsNotice, notice)) port.postMessage(notice)
+}
 
 function handleControl(msg: unknown): void {
   if (!Value.Check(ControlRequest, msg)) return
@@ -50,6 +114,10 @@ function handleControl(msg: unknown): void {
   }
   if (msg.kind === 'ping') {
     port.postMessage({ kind: 'pong' })
+    return
+  }
+  if (msg.kind === 'list-models') {
+    void listModels(msg)
     return
   }
   if (msg.kind === 'shutdown') {
@@ -89,9 +157,11 @@ function startRun(req: StartRunRequestT): void {
   }
   if (current && (activeStart !== null || current.stats().status === 'running')) return
   // Live mode (P8): the authored graph drives real agent CLIs through the same
-  // engine contract. CLI executables come from app configuration (env), never
-  // from the renderer. Per-agent routes (ULTRA_LIVE_CLI_<AGENT>) stand alone —
-  // the generic ULTRA_LIVE_CLI is only a fallback (P8 review r2).
+  // engine contract — INTERACTIVELY (docs/platform/pty-engine.md). Each agent
+  // node's harness runs inside a PTY in this process; CLI executables come from
+  // app configuration (env), never from the renderer. Per-agent routes
+  // (ULTRA_LIVE_CLI_<AGENT>) stand alone — the generic ULTRA_LIVE_CLI is only a
+  // fallback (P8 review r2).
   if (req.mode === 'live') {
     if (!req.graph) {
       port.postMessage({ kind: 'error', message: 'live mode requires an authored graph' })
@@ -106,6 +176,13 @@ function startRun(req: StartRunRequestT): void {
       if (!fs.statSync(projectRoot).isDirectory()) throw new Error('not a directory')
     } catch {
       port.postMessage({ kind: 'error', message: 'Select a project before starting a live run' })
+      return
+    }
+    // Locked decision for interactive runs: eval gates need a numeric checker
+    // verdict the terminal transport cannot produce yet — refuse before any
+    // workspace exists. Mock runs keep the full gate/refine loop.
+    if ((req.graph.gates?.length ?? 0) > 0) {
+      port.postMessage({ kind: 'error', message: 'interactive live runs do not support gates yet — remove gates or use a mock run' })
       return
     }
     currentRunId = `run-${Math.random().toString(36).slice(2, 10)}`
@@ -164,23 +241,24 @@ function startRun(req: StartRunRequestT): void {
           /* best effort */
         }
       }
+      // New run: release the previous run's session records (rings are
+      // memory); the registry itself lives for the whole utility lifetime.
+      ptyRegistry.reset()
+      const nodeTimeoutMs = Number.parseInt(env.ULTRA_PTY_NODE_TIMEOUT_MS ?? '', 10)
       const liveDriver = {
         async runNode(emit: Parameters<Parameters<typeof createRunEngine>[1]['runNode']>[0], signal: AbortSignal, nodeId: string, attempt: number, inputs: RunNodeInput[] = []) {
           const route = routeFor(nodeId)
           if (!route) throw new Error(`run-host: no CLI configured for agent of node "${nodeId}"`)
-          let cwd: string
-          try {
-            cwd = nodeWorkspace(nodeId)
-          } catch (err) {
-            throw new Error(`run-host: workspace setup failed for node "${nodeId}": ${String(err).slice(0, 160)}`)
-          }
-          const inner = createCliDriver({
+          const inner = createPtyDriver({
+            registry: ptyRegistry,
+            runId: currentRunId ?? 'run-unknown',
+            agent: agentOf.get(nodeId) ?? '',
             command: route.command,
             args: route.args,
             prompts: (id: string) => prompts.get(id) ?? '',
-            models: (id) => agentNodes.find((n) => n.id === id)?.model ?? '',
-            cwd,
-            workspaceRoot: cwd,
+            workspaces: nodeWorkspace,
+            models: (id: string) => agentNodes.find((n) => n.id === id)?.model ?? '',
+            ...(Number.isFinite(nodeTimeoutMs) && nodeTimeoutMs > 0 ? { timeoutMs: nodeTimeoutMs } : {}),
           })
           await inner.runNode(emit, signal, nodeId, attempt, inputs)
         },
@@ -196,8 +274,11 @@ function startRun(req: StartRunRequestT): void {
         .catch((err: unknown) => {
           port.postMessage({ kind: 'error', message: String(err).slice(0, 300) })
         })
-        .finally(() => {
+        .finally(async () => {
           activeStart = null
+          // Reap every harness group BEFORE the workspaces — the PTY
+          // children's cwd — are swept. Session records stay replayable.
+          await ptyRegistry.killAll()
           if (nodeDests.length > 0 && currentRunId) {
             try {
               const retained = retainWorkspaces(projectRoot, nodeDests)
@@ -218,7 +299,9 @@ function startRun(req: StartRunRequestT): void {
     } catch (err) {
       // engine construction can throw synchronously (duplicate ids, invalid
       // gates) BEFORE any start promise exists — the workspace trees would
-      // otherwise leak on every such request (P8 review r6)
+      // otherwise leak on every such request (P8 review r6). startRun is
+      // sync; the reap continues in the background.
+      void ptyRegistry.killAll()
       cleanupWorkspaces()
       port.postMessage({ kind: 'error', message: String(err).slice(0, 300) })
       current = null

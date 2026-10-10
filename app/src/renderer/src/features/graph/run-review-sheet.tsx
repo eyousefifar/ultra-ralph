@@ -59,13 +59,16 @@ export const RunReviewSheet = observer(function RunReviewSheet({
   const nodeCount = cards.length
   const totalBudget = Object.values(nodeBudgets).reduce((sum, n) => sum + n, 0)
   const estimate = (totalBudget / 1000) * EST_COST_PER_1K
+  // Interactive live runs cannot produce checker verdicts yet — the host
+  // refuses them, so the review blocks the confirm early (truthful UI).
+  const liveGatesUnsupported = live && gates > 0
   // Review-time approval: the operator confirms the REVIEWED run before the
   // control unlocks. Conveyed to the run host with the start request.
   const [approved, setApproved] = useState(false)
   useEffect(() => {
     setApproved(false)
   }, [graphLabel, graphVersion])
-  const confirmEnabled = gates === 0 || approved
+  const confirmEnabled = !liveGatesUnsupported && (gates === 0 || approved)
 
   // esc to cancel — the review is blocking until confirmed or escaped
   useEffect(() => {
@@ -114,9 +117,10 @@ export const RunReviewSheet = observer(function RunReviewSheet({
               <div className="flex flex-col gap-0.5 font-mono text-[12px]">
                 {live ? (
                   <>
-                    <span>runs in the node workspace (cwd)</span>
-                    <span>host refuses cwd outside the node workspace (realpath)</span>
-                    <span>fs sandbox: P9 — CLI keeps user authority</span>
+                    <span>interactive: each harness runs in a live terminal (Execution tab)</span>
+                    <span>answer the harness's questions by typing into its terminal</span>
+                    <span>output protocol: every node writes its final answer to ultra-output.md</span>
+                    <span>runs in the node workspace (cwd) — an isolated copy of the project</span>
                   </>
                 ) : (
                   <span>no tools — scripted playback</span>
@@ -160,7 +164,12 @@ export const RunReviewSheet = observer(function RunReviewSheet({
 
             <SectionCard title="write gate" testid="run-review-write-gate">
               <div className="rounded-md border border-status-orange bg-status-orange/10 p-2.5 text-[12px]">
-                {gates > 0 ? (
+                {liveGatesUnsupported ? (
+                  <div data-testid="run-review-gates-refused">
+                    {gates} checker gate{gates > 1 ? 's' : ''} authored — interactive live runs do not
+                    support gates yet. Remove the gates or run a mock fixture.
+                  </div>
+                ) : gates > 0 ? (
                   <>
                     <div>
                       {gates} checker gate{gates > 1 ? 's' : ''} authored: downstream nodes run only after the checker passes
@@ -174,7 +183,7 @@ export const RunReviewSheet = observer(function RunReviewSheet({
                   fs sandbox: P9 — CLI keeps user authority · node-time publish approval: P9
                 </div>
               </div>
-              {gates > 0 && (
+              {gates > 0 && !liveGatesUnsupported && (
                 <label data-testid="run-review-approval" className="mt-2 flex items-center gap-2 text-[12px]">
                   <input
                     type="checkbox"
@@ -206,7 +215,12 @@ export const RunReviewSheet = observer(function RunReviewSheet({
           >
             Run {nodeCount} nodes · est ${estimate.toFixed(2)}
           </Button>
-          {gates > 0 && !approved && (
+          {liveGatesUnsupported && (
+            <span data-testid="run-review-gates-hint" className="text-[11px] text-status-orange">
+              interactive runs refuse gates
+            </span>
+          )}
+          {gates > 0 && !liveGatesUnsupported && !approved && (
             <span data-testid="run-review-approval-hint" className="text-[11px] text-status-orange">
               approve the reviewed run to enable Run
             </span>

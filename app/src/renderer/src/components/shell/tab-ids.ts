@@ -1,6 +1,7 @@
 export const TABS = [
   { id: 'graph', label: 'Graph' },
   { id: 'timeline', label: 'Timeline' },
+  { id: 'execution', label: 'Execution' },
   { id: 'forge', label: 'Forge' },
   { id: 'studio', label: 'Studio' },
   { id: 'memory', label: 'Memory' },

@@ -60,6 +60,31 @@ export interface StateApi {
 export interface ConfigApi {
   /** Live mode is offered when any CLI route is configured host-side. */
   liveConfig(): Promise<{ available: boolean }>
+  /** The harness's own model catalog (fetched by the run-host per agent).
+   *  `unavailable` carries a readable reason when nothing could be fetched.
+   *  Optional so incomplete test mocks still typecheck; production sets it. */
+  models?(agent: string): Promise<{
+    models: Array<{ id: string; displayName?: string; isDefault?: boolean }>
+    unavailable?: string
+  }>
+}
+
+/** PTY sessions (docs/platform/pty-engine.md): the run-host owns them; the
+ *  renderer attaches with a generation token and streams ordered chunks.
+ *  Session/attach metadata rides `onSession`; raw bytes ride `onData`. */
+export interface PtyChannel {
+  /** Session metadata + state transitions (PtySessionNotice / PtyAttachedNotice). */
+  onSession(listener: (notice: unknown) => void): () => void
+  /** Ordered seq-numbered byte chunks (PtyDataNotice) — replay and live alike. */
+  onData(listener: (notice: unknown) => void): () => void
+  attach(sessionId: string): void
+  /** Stale detaches are refused host-side: only the current token removes the sink. */
+  detach(sessionId: string, token: string): void
+  write(sessionId: string, bytes: Uint8Array): void
+  resize(sessionId: string, cols: number, rows: number): void
+  /** Renderer→host flow control: bytes rendered into the terminal. */
+  ack(sessionId: string, bytes: number): void
+  kill(sessionId: string): void
 }
 
 export interface PreloadApi {
@@ -68,6 +93,8 @@ export interface PreloadApi {
   /** Sync the native window paint color (allowlisted hexes, validated in main). */
   setWindowBackground(hex: string): void
   readonly run: RunChannel
+  /** Optional so incomplete test mocks still typecheck; production always sets it. */
+  readonly pty?: PtyChannel
   readonly library: LibraryApi
   readonly state: StateApi
   readonly config: ConfigApi

@@ -1,5 +1,6 @@
 import { observer } from 'mobx-react-lite'
 import { graphStore, type AgentKind, type GraphEdgeModel, type GraphNodeModel } from '../../stores/graph-store'
+import { modelsStore } from '../../stores/models-store'
 import { promptStore } from '../../stores/prompt-store'
 
 export interface InspectorPanelProps {
@@ -8,6 +9,35 @@ export interface InspectorPanelProps {
 }
 
 const AGENT_OPTIONS: AgentKind[] = ['zcode', 'codex', 'claude', 'gemini', 'grok']
+
+/** The model field is a CHOICE list fetched from the harness (never free
+ *  text): "" = the harness's own default; entries come from the run-host's
+ *  per-agent catalog; an id authored before the catalog existed is kept. */
+const ModelSelect = observer(function ModelSelect({ nodeId, agent, model }: { nodeId: string; agent: AgentKind; model?: string }) {
+  modelsStore.ensure(agent)
+  const catalog = modelsStore.catalogFor(agent)
+  const options = modelsStore.optionsWith(agent, model)
+  return (
+    <label className="text-[11px] uppercase tracking-[0.06em] text-muted-foreground">
+      Model
+      <select
+        data-testid="inspector-model"
+        value={model ?? ''}
+        onChange={(event) => graphStore.setNodeModel(nodeId, event.target.value)}
+        className="mt-1 block w-full rounded-md border bg-transparent px-2 py-1 text-[12px]"
+      >
+        <option value="">{catalog.status === 'ready' ? '(harness default)' : '—'}</option>
+        {options.map((option) => (
+          <option key={option.id} value={option.id}>
+            {option.displayName !== undefined ? `${option.displayName} (${option.id})` : option.id}
+            {option.isDefault ? ' · default' : ''}
+          </option>
+        ))}
+        {catalog.status === 'unavailable' && <option disabled>unavailable — {catalog.unavailable ?? 'no catalog'}</option>}
+      </select>
+    </label>
+  )
+})
 
 // Right-hand inspector (graph-canvas frame): shows the selected node's kind/agent/
 // ports, or the selected edge's TYPE + ON THE WIRE contract + run history.
@@ -38,15 +68,7 @@ export const InspectorPanel = observer(function InspectorPanel({ node, edge }: I
                 ))}
               </select>
             </label>
-            <label className="text-[11px] uppercase tracking-[0.06em] text-muted-foreground">
-              Model
-              <input
-                data-testid="inspector-model"
-                value={node.model ?? ''}
-                onChange={(event) => graphStore.setNodeModel(node.id, event.target.value)}
-                className="mt-1 block w-full rounded-md border bg-transparent px-2 py-1 text-[12px]"
-              />
-            </label>
+            <ModelSelect nodeId={node.id} agent={node.agent ?? 'zcode'} model={node.model} />
             <label className="text-[11px] uppercase tracking-[0.06em] text-muted-foreground">
               Prompt
               <select

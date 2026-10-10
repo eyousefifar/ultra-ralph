@@ -67,7 +67,9 @@ window.__setSystemDark = (dark: boolean) => {
 }
 
 afterEach(() => {
-  window.localStorage.clear()
+  // jsdom under some Node builds ships no localStorage (experimental flag) —
+  // guard so an environment gap cannot fail every test in afterEach.
+  window.localStorage?.clear()
   window.__setSystemDark(false)
   delete window.ultra
   document.documentElement.dataset.theme = undefined

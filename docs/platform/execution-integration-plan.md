@@ -2,59 +2,101 @@
 
 > Roadmap for the feature this research serves: agents run **visibly** — an execution tab and
 > pop-out windows in the app, PTY-driven, with the existing typed run engine still owning gates,
-> reviews and replay. Scope/decisions in [pty-engine.md](pty-engine.md) and
+> reviews and replay. **Phases A–C are SHIPPED** (see "Slice status" below); Phase D (real
+> detection adapters) is the next round. Scope/decisions in [pty-engine.md](pty-engine.md) and
 > [terminal-ui.md](terminal-ui.md); history in
 > [../learnings/tauri-variant-retro.md](../learnings/tauri-variant-retro.md).
+
+## Slice status — shipped (2026-10-06)
+
+Locked decisions (with the operator):
+1. **Interactive IS the live mode.** `mode: 'live'` spawns each agent node's harness inside a
+   real PTY (`pty-driver.ts`); `cli-driver.ts` stays as the unit-tested process-law reference
+   with no production caller. No per-run toggle.
+2. **Gates are refused in live runs** ("interactive live runs do not support gates yet") until
+   checker verdicts can be extracted — the review sheet blocks confirm early; mock fixtures keep
+   the full gate/refine loop.
+3. **Slice completion**: the `@@ULTRA:DONE@@` sentinel (fakes) or a clean process exit after
+   output was observed (the operator quits the harness when it is done). Early exit = failure.
+4. **Output protocol**: the driver appends a short disclosed suffix asking the harness to write
+   its final answer to `ultra-output.md` in its workspace; that file IS the node payload
+   (fail-closed when missing). node-log events carry ONLY the payload (the engine joins logs
+   into the downstream input — diagnostics ride session state instead).
+5. **Sessions outlive the run's windows**: ring replay on every attach; records survive run
+   settle (transcript inspection) until the next run resets them.
+
+Where the code landed:
+- run-host: `pty-registry.ts` (sessions, ring, XON/XOFF watermarks, graceful-first kill),
+  `pty-dispatch.ts` (DECSET `?2004` tracker, sanitizer, ready-gate, echo-verified paste),
+  `pty-driver.ts` (RunDriver), wired in `main.ts` (live path + gates refusal).
+- contracts/IPC: `contracts/pty.ts` (`ultra:pty` + `ultra:pty:data`, `Uint8Array` chunks, no
+  base64), main is a pure relay with a session-roster snapshot for reload replay, preload
+  exposes `window.ultra.pty`, keep-alive (`powerSaveBlocker`, `backgroundThrottling: false`).
+- renderer: `features/execution/` (`terminal-pool.ts`, `terminal-view.tsx`,
+  `execution-view.tsx`), `stores/pty-store.ts` (metadata only — bytes bypass MobX), the
+  `execution` tab (tab-ids → shell-layout → rail-glyph → empty-state), review-sheet disclosure
+  + gates refusal.
+- tests: unit (`pty-registry/pty-dispatch/pty-driver.test.ts`) against REAL PTYs; e2e
+  (`e2e/pty.spec.ts`: visibility, prompt echo, [y/n] answered through the terminal, tab
+  round-trip ring replay, cancel reaping, gates refusal; `e2e/live.spec.ts` migrated from the
+  NDJSON wrappers to PTY fakes). Note: PTY tests must run under REAL Node — Bun (this machine's
+  `node` shim) silently delivers no pty data (pty-engine.md §7).
 
 ## Current seams this plugs into
 
 | Seam | File | Role in the feature |
 |---|---|---|
-| Driver contract | `app/src/shared/run-host/run-engine-types.ts` (`RunDriver`) | Add a `pty-driver` implementing the same interface alongside `cli-driver.ts` — the engine stays unaware of transport. |
-| CLI resolution | `app/src/run-host/live-routing.ts` (`ULTRA_LIVE_CLI*`) | Reused verbatim to resolve harness binaries. |
-| NDJSON contract | `app/src/shared/contracts/protocol.ts` | Node lifecycle events (gates, results) keep flowing as today; the PTY adds a *parallel* terminal stream + structured hook events (`stop`/`notification`/`agent-turn-complete`/`approval-requested`) mapped onto existing node states. |
-| Event firehose | `ultra:event` + `run-host-replay.ts` | Terminal bytes get a dedicated ordered channel (`ultra:pty:data`) with the same replay-on-retarget discipline; control events (state, exit) ride the existing firehose as bare payloads. |
-| Process law | `cli-driver.ts` group-kill + ESRCH poll | Reused for PTY sessions with graceful-first (`\x03` → grace → group kill → wait). |
-| Run surface | `features/timeline/` (`timeline-view`, `log-table`) | Execution tab siblings them: live terminal per running node, status chips reuse `status-chips.tsx`. |
-| Shell chrome | `components/shell/` (52 px TitleBar tabs, IconRail) | Pop-out windows reuse the window label routing idea: `agent-<sessionId>` windows render the same `TerminalView` bound by session. |
-| Testing | `e2e/fixtures.ts` (fake CLIs via `ULTRA_LIVE_CLI_*`), vitest co-located suites | Fakes extended to speak PTY (fixture scripts); specs follow `live.spec.ts`'s pattern; buffer assertions via the dev-only term-text hook. |
+| Driver contract | `app/src/shared/run-host/run-engine-types.ts` (`RunDriver`) | `pty-driver` implements the same interface alongside `cli-driver.ts` — the engine stays unaware of transport. |
+| CLI resolution | `app/src/run-host/live-routing.ts` (`ULTRA_LIVE_CLI*`) | Reused verbatim to resolve harness binaries (now the real interactive CLIs). |
+| Event firehose | `ultra:event` + `run-host-replay.ts` | Terminal bytes get a dedicated ordered channel (`ultra:pty:data`) with the same replay-on-retarget discipline; control events (state, exit) ride the `ultra:pty` metadata channel. |
+| Process law | `cli-driver.ts` group-kill + ESRCH poll | Reused for PTY sessions with graceful-first (`\x03` → grace → SIGTERM → SIGKILL → wait). |
+| Run surface | `features/timeline/` (`timeline-view`, `log-table`) | Execution tab siblings them: live terminal per running node, session chips mirror `status-chips.tsx` colors. |
+| Shell chrome | `components/shell/` (52 px TitleBar tabs, IconRail) | Pop-out windows (next round) reuse the window label routing idea: `agent-<sessionId>` windows render the same `TerminalView` bound by session. |
+| Testing | `e2e/fixtures.ts` (fakes via `ULTRA_LIVE_CLI_*`), vitest co-located suites | Fakes speak PTY (`e2e/pty-fakes.ts`, `fixtures/fake-*.sh`); buffer assertions via the dev-only term-text hook. |
 
 ## Phases
 
-### Phase A — PTY driver core (run-host only, no UI)
+### Phase A — PTY driver core (run-host only, no UI) — DONE
 - `pty-driver.ts`: session map (spawn via `@lydell/node-pty`, ring buffer, coalesced emits,
   XON/XOFF watermarks, token-guarded attach/detach, graceful kill + group reaping).
 - Bracketed-paste dispatch module (`?2004` tracker, separate-Enter, sanitizer) + post-dispatch
-  screen verification.
-- Fixture scripts (`fixtures/fake-codex.sh`, `fake-grok.sh`, `fake-echo.sh`) + full lifecycle
-  unit suites (state machine, dispatch, reaping, truncate-safe event files, replay fidelity).
-- **Exit:** lifecycle green in CI < 30 s per fake; real codex/grok manual runs recorded.
+  echo verification.
+- Fixture scripts (`fixtures/fake-*.sh`) + full lifecycle unit suites (state machine, dispatch,
+  reaping, replay fidelity).
+- **Exit:** lifecycle green in CI with fakes; real codex/grok manual runs recorded. (Fakes green;
+  real-agent manual verification pending — needs `ULTRA_LIVE_CLI_ZCODE=zcode` and a run.)
 
-### Phase B — IPC + protocol
+### Phase B — IPC + protocol — DONE
 - `ultra:pty:*` channels (data/ack/write/resize/kill/attach) typed in `preload-api.ts`,
   validated at the main boundary like every other channel; sessions owned by run-host with
-  retarget replay.
-- Structured hook events mapped onto node states (`waiting_approval`, `waiting_user`,
-  `completed`) — engine rules unchanged.
+  retarget replay (ring replay + a main-side roster snapshot for reload).
+- Structured hook events mapped onto node states — deferred with Phase D; the slice maps
+  sentinel/exit onto existing node states (`starting`/`running`/`completed`/`failed`/`killed`).
 - **Exit:** a headless harness test drives spawn → dispatch → completion through the real IPC
-  stack with no renderer.
+  stack with no renderer. (Covered by the driver unit suites through the real registry.)
 
-### Phase C — Execution surface
-- `TerminalPool` + `TerminalView` + execution tab (one tab per session) and `agent-<sessionId>`
-  pop-out windows; theme mapping from `globals.css` tokens (light/midnight).
+### Phase C — Execution surface — DONE
+- `TerminalPool` + `TerminalView` + execution tab and session chips; theme mapping from
+  `globals.css` tokens (light/midnight, whole-theme swap).
 - Backpressure acks wired; tab switch = detach/re-attach with ring replay (no loss).
-- **Exit:** rapid tab switching and pop-out round-trips lose zero bytes (seq counts); WebGL
-  context loss recovers; physical typing verified manually.
+- Pop-out `agent-<sessionId>` windows: **deferred** (next round; needs per-window sink routing
+  in main as its first step).
+- **Exit:** rapid tab switching loses zero bytes (seq counts); WebGL context loss recovers;
+  physical typing verified manually. (Automated round-trip green; WebGL + physical typing are
+  manual checks.)
 
-### Phase D — Detection + gates integration
-- Codex notify wiring (`CODEX_HOME` per node, canonicalized trust) and Grok stability tier
-  (`@xterm/headless` grid hashing in run-host); Claude hooks behind the same adapter interface.
-- Gates/reviews keep consuming the existing NDJSON contract; completion events from terminals
-  feed the same node-completion path (no second source of truth).
-- **Exit:** real codex + grok end-to-end: prompt dispatched once → completion detected → gate
-  flow unchanged → transcript + workspace retention exactly as today.
+### Phase D — Detection + gates integration (next round)
+- Codex notify wiring (`CODEX_HOME` per node, canonicalized trust), Claude `--settings` hooks,
+  zcode OSC 9 + session-DB payload extraction (research recorded in pty-engine.md §4), Grok
+  stability tier (`@xterm/headless` grid hashing in run-host), Gemini research.
+- `waiting_user` status badges from the adapters; operator-completion demotes to a fallback.
+- Gates: verdict extraction (checker verdict line convention) so `node-result` flows and the
+  refine loop works interactively; then re-enable gates in live runs.
+- Unattended escape hatch: zcode `-p --json` / codex `approval_policy = "never"` per node.
+- **Exit:** real codex + grok + zcode end-to-end: prompt dispatched once → completion detected →
+  gate flow unchanged → transcript + workspace retention exactly as today.
 
 ## Non-goals for v1
 - Windows hardening beyond ConPTY smoke (node-pty Windows is historically rougher).
 - Terminal-side replay editing/searching beyond the search addon.
-- Pi/Claude adapters beyond the claude-hooks doc (CLIs not installed on the dev machine).
+- Pi adapter (CLIs not installed on the dev machine).

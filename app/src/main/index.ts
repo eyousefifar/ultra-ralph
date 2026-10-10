@@ -258,6 +258,10 @@ function createWindow(): BrowserWindow {
       sandbox: true,
       webSecurity: true,
       spellcheck: false,
+      // Live harness runs stream PTY bytes into xterm (docs/platform/pty-engine.md):
+      // App-Nap-style timer throttling of a hidden window would stall the
+      // drain/ack loop and park the PTY at the XOFF watermark.
+      backgroundThrottling: false,
     },
   })
 

@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 import { initRunChannel } from '@/stores/run-store'
+import { ptyStore } from '@/stores/pty-store'
+import { getTerminalPool } from '@/features/execution/terminal-pool'
 import { hydratePersistedState, watchPersistedState } from '@/stores/persistence'
 import { EmptyState } from './empty-state'
 import { IconRail } from './icon-rail'
@@ -7,6 +9,7 @@ import { TitleBar } from './title-bar'
 import { CommandPalette } from './command-palette'
 import { GraphView } from '@/features/graph/graph-view'
 import { TimelineView } from '@/features/timeline/timeline-view'
+import { ExecutionView } from '@/features/execution/execution-view'
 import { StudioView } from '@/features/studio/studio-view'
 import { ForgeView } from '@/features/forge/forge-view'
 import { MemoryView } from '@/features/memory/memory-view'
@@ -44,6 +47,12 @@ export function ShellLayout() {
   const [active, setActive] = useState<TabId>('graph')
   useEffect(() => {
     initRunChannel()
+    // PTY sessions start flowing the moment a live run starts — the store and
+    // the byte pool must subscribe at shell mount, NOT at Execution-tab mount,
+    // or the first session's notices (and its ring) are gone before the tab
+    // ever opens. Both init()s are idempotent.
+    ptyStore.init()
+    getTerminalPool().init()
     // Persistence (inv.row18): hydrate on boot; the save watcher registers only
     // AFTER hydration resolves — starting it earlier would race the restore and
     // watch a half-hydrated state (P8 review r2).
@@ -85,6 +94,8 @@ export function ShellLayout() {
             <GraphView />
           ) : active === 'timeline' ? (
             <TimelineView />
+          ) : active === 'execution' ? (
+            <ExecutionView />
           ) : active === 'studio' ? (
             <StudioView />
           ) : active === 'forge' ? (

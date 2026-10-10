@@ -194,6 +194,24 @@ class PromptStore {
     this.clearProposal()
   }
 
+  /** Test/demo seed: a new FROZEN version straight from text (the operator
+   *  path is Studio → freeze; this is the bridge for e2e and demos). Becomes
+   *  `latestFrozenText` — the task live compiles use. Returns the version. */
+  seedFrozen(text: string): number {
+    const nextVersion = (this.versions.at(-1)?.version ?? 0) + 1
+    const version: PromptVersionT = {
+      version: nextVersion,
+      label: 'frozen',
+      hash: hashPromptText(text),
+      text,
+      createdAt: Date.now(),
+    }
+    runInAction(() => {
+      this.versions = [...this.versions, version]
+    })
+    return nextVersion
+  }
+
   /** Restore copies a frozen/archived version into a NEW draft (published
    *  versions are immutable hashes — design VERSIONS panel note). */
   restore(version: number): void {

@@ -71,20 +71,31 @@ test('limits and on-failure state the refine budget the engine enforces', () => 
   expect(screen.getByTestId('run-review-on-failure')).toHaveTextContent('replay-certified checkpoints: mock fixtures today')
 })
 
-test('tool rights state the host cwd right and do not claim Seatbelt', () => {
+test('tool rights state the interactive terminal and the output protocol', () => {
   renderSheet()
   expect(screen.getByTestId('run-review-rights')).toHaveTextContent(
-    'host refuses cwd outside the node workspace (realpath)',
+    'interactive: each harness runs in a live terminal (Execution tab)',
+  )
+  expect(screen.getByTestId('run-review-rights')).toHaveTextContent(
+    'output protocol: every node writes its final answer to ultra-output.md',
   )
   expect(screen.getByTestId('run-review-rights')).not.toHaveTextContent('Seatbelt')
   expect(screen.getByTestId('run-review-rights')).not.toHaveTextContent('sandbox-exec')
 })
 
 test('the write gate is truthful: checker gates authored, sandbox and node-time approval are P9', () => {
-  renderSheet()
+  renderSheet({ live: false })
   expect(screen.getByTestId('run-review-write-gate')).toHaveTextContent('1 checker gate authored')
   expect(screen.getByTestId('run-review-write-gate')).toHaveTextContent('fs sandbox: P9 — CLI keeps user authority')
   expect(screen.getByTestId('run-review-write-gate')).toHaveTextContent('node-time publish approval: P9')
+})
+
+test('interactive live runs refuse gates at review, before the host does', () => {
+  renderSheet() // default: live = true, gates = 1
+  expect(screen.getByTestId('run-review-gates-refused')).toHaveTextContent('interactive live runs do not')
+  expect(screen.getByTestId('run-review-gates-hint')).toHaveTextContent('interactive runs refuse gates')
+  expect(screen.queryByTestId('run-review-approve-writes')).not.toBeInTheDocument()
+  expect(screen.getByTestId('run-review-confirm')).toBeDisabled()
 })
 
 test('a gateless graph says so instead of implying enforcement', () => {
@@ -117,7 +128,7 @@ test('escape cancels the blocking review', () => {
 })
 
 test('a gated graph locks Run until this run\'s writes are approved', () => {
-  const { onConfirm } = renderSheet() // default: gates = 1
+  const { onConfirm } = renderSheet({ live: false }) // gates = 1, headless mock
   const confirm = screen.getByTestId('run-review-confirm')
   expect(confirm).toBeDisabled()
   expect(screen.getByTestId('run-review-approval-hint')).toHaveTextContent('approve the reviewed run')

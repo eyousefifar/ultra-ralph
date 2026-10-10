@@ -1,5 +1,7 @@
 import { runInAction } from 'mobx'
+import { Value } from '@sinclair/typebox/value'
 import type { CompiledPrompt } from '@shared/forge/compiler'
+import { GraphDef } from '@shared/contracts/graph'
 import { graphStore } from './graph-store'
 import { forgeStore } from './forge-store'
 import { promptStore } from './prompt-store'
@@ -81,6 +83,17 @@ export function compiledAuthoredGraph(onRefuse: (reason: string) => void): Compi
     return null
   }
   const byId = new Map(planNodes.map((n) => [n.id, n]))
+  // The wire contract caps labels at 80 chars; the canvas happily holds more
+  // (a task pasted into the label field is the classic case). Refuse HERE with
+  // the reason instead of dying at main with an opaque "invalid run request".
+  for (const n of planNodes) {
+    if (n.label.length > 80) {
+      onRefuse(
+        `node label is ${n.label.length} characters (contract allows 80) — keep the label short and put the task in the node's prompt (Studio → freeze → pin the version)`,
+      )
+      return null
+    }
+  }
   // Compile each agent ONCE and refuse over-budget context BEFORE IPC (P8
   // review r8): pinned skills are never truncated by the compiler, so an
   // over-budget node would ship a prompt the live-start contract rejects —
@@ -125,7 +138,7 @@ export function compiledAuthoredGraph(onRefuse: (reason: string) => void): Compi
       .filter((sk) => sk !== undefined)
     if (attached.length > 0) skillsByNode[n.id] = attached
   }
-  return JSON.parse(
+  const compiled = JSON.parse(
     JSON.stringify({
       graph: {
         id: 'authored',
@@ -172,6 +185,19 @@ export function compiledAuthoredGraph(onRefuse: (reason: string) => void): Compi
       skillsByNode,
     }),
   ) as CompiledAuthored
+  // Last-line defense before IPC: the assembled artifact must satisfy the
+  // wire contract. Anything that slipped past the specific guards above is
+  // refused with the schema's own path+message — never a one-way trip to
+  // main's opaque "invalid run request".
+  if (!Value.Check(GraphDef, compiled.graph)) {
+    const detail = [...Value.Errors(GraphDef, compiled.graph)]
+      .slice(0, 3)
+      .map((e) => `${e.path || '(root)'}: ${e.message}`)
+      .join('; ')
+    onRefuse(`compiled graph violates the run contract — ${detail}`)
+    return null
+  }
+  return compiled
 }
 
 /** Convenience for the refusal path: record the reason on the run store. */

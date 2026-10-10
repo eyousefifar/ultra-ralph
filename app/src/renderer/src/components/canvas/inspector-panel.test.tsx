@@ -1,6 +1,7 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { InspectorPanel } from './inspector-panel'
 import { graphStore, type GraphEdgeModel, type GraphNodeModel } from '../../stores/graph-store'
+import { modelsStore } from '../../stores/models-store'
 import { promptStore } from '../../stores/prompt-store'
 import { compiledAuthoredGraph } from '../../stores/live-graph'
 
@@ -47,7 +48,16 @@ describe('InspectorPanel', () => {
     expect(screen.getByTestId('inspector-history')).toHaveTextContent('ok')
   })
 
-  it('shows inspector-model and inspector-agent; changing the model updates the store and compiled graph', () => {
+  it('model is a fetched choice list; choosing one updates the store and compiled graph', async () => {
+    modelsStore.resetForTest()
+    // The harness catalog arrives through the config bridge (run-host fetch).
+    window.ultra = {
+      ...(window.ultra ?? {}),
+      config: {
+        liveConfig: async () => ({ available: true }),
+        models: async () => ({ models: [{ id: 'UNIQUE_MODEL_OMEGA', displayName: 'Omega', isDefault: true }, { id: 'model-two' }] }),
+      },
+    } as typeof window.ultra
     graphStore.loadGraph({ nodes: [], edges: [] })
     const id = graphStore.addNode({
       kind: 'agent',
@@ -59,11 +69,17 @@ describe('InspectorPanel', () => {
     const storeNode = graphStore.node(id)!
     render(<InspectorPanel node={storeNode} edge={null} />)
 
-    const modelInput = screen.getByTestId('inspector-model')
-    expect(modelInput).toBeInTheDocument()
+    const modelSelect = screen.getByTestId('inspector-model')
+    expect(modelSelect.tagName).toBe('SELECT')
     expect(screen.getByTestId('inspector-agent')).toBeInTheDocument()
 
-    fireEvent.change(modelInput, { target: { value: 'UNIQUE_MODEL_OMEGA' } })
+    // fetched options replace free text; "" = harness default
+    await waitFor(() => expect(screen.getByText(/Omega/).closest('option')).toBeTruthy())
+    const values = [...(modelSelect as HTMLSelectElement).querySelectorAll('option')].map((o) => o.value)
+    expect(values).toContain('')
+    expect(values).toContain('UNIQUE_MODEL_OMEGA')
+
+    fireEvent.change(modelSelect, { target: { value: 'UNIQUE_MODEL_OMEGA' } })
     expect(graphStore.node(id)?.model).toBe('UNIQUE_MODEL_OMEGA')
 
     fireEvent.change(screen.getByTestId('inspector-agent'), { target: { value: 'claude' } })

@@ -42,6 +42,14 @@ export function Glyph({ id }: { id: TabId }): ReactNode {
           <circle cx="9" cy="17" r="1.9" fill="currentColor" stroke="none" />
         </svg>
       )
+    case 'execution':
+      // Terminal: a prompt chevron and cursor line.
+      return (
+        <svg {...common}>
+          <rect x="3.5" y="4.5" width="17" height="15" rx="2" />
+          <path d="M7.5 9.5l3.5 2.8-3.5 2.8M12.8 15.4h4" />
+        </svg>
+      )
     case 'forge':
       return (
         <svg {...common}>

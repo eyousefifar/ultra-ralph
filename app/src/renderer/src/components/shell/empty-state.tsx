@@ -3,6 +3,7 @@ import { TABS, type TabId } from './tab-ids'
 const COPY: Record<TabId, { title: string; body: string }> = {
   graph: { title: 'No graph yet', body: 'Create a node to start composing the run.' },
   timeline: { title: 'No run yet', body: 'Run the graph to see live events here.' },
+  execution: { title: 'No harness running', body: 'Start a live run to watch each agent node work in its own terminal.' },
   forge: { title: 'No skills yet', body: 'Import or create a skill, then attach it to nodes.' },
   studio: { title: 'No prompts yet', body: 'Open a node to version and patch its prompt.' },
   memory: { title: 'No context yet', body: 'Add memory sources to compile node context.' },

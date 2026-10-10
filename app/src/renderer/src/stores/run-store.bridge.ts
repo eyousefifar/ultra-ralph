@@ -1,6 +1,7 @@
 import { graphStore } from './graph-store'
 import { forgeStore } from './forge-store'
 import { projectStore } from './project-store'
+import { promptStore } from './prompt-store'
 import { runStore } from './run-store'
 import { getHydrated } from './persistence'
 
@@ -34,6 +35,9 @@ export function installTestBridge(): void {
     startLive: (graph: unknown) => runStore.startLive(graph, undefined, true),
     /** Native picker is a main-process dialog; e2e seeds the selected path. */
     setProjectPath: (dir: string) => projectStore.setPath(dir),
+    /** Demo/e2e: a task authored as a frozen prompt version — the text live
+     *  compiles dispatch to nodes without their own pinned promptRef. */
+    seedPrompt: (text: string) => promptStore.seedFrozen(text),
     attemptSnapshots: (nodeId: string) => runStore.attemptSnapshots(nodeId),
     // e2e scaffolding: load an arbitrary canvas graph so tests can drive the
     // PRODUCTION Run button against authored agents (P8 review r2).

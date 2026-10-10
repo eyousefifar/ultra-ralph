@@ -67,6 +67,36 @@ const api: PreloadApi = {
   library: {
     importFromDir: (dir: string) => ipcRenderer.invoke('ultra:library-import', dir),
   },
+  pty: {
+    onSession(listener: (notice: unknown) => void) {
+      const onChange = (_event: IpcRendererEvent, data: unknown) => listener(data)
+      ipcRenderer.on('ultra:pty', onChange)
+      return () => ipcRenderer.removeListener('ultra:pty', onChange)
+    },
+    onData(listener: (notice: unknown) => void) {
+      const onChange = (_event: IpcRendererEvent, data: unknown) => listener(data)
+      ipcRenderer.on('ultra:pty:data', onChange)
+      return () => ipcRenderer.removeListener('ultra:pty:data', onChange)
+    },
+    attach(sessionId: string) {
+      ipcRenderer.send('ultra:pty-cmd', { kind: 'pty-attach', sessionId })
+    },
+    detach(sessionId: string, token: string) {
+      ipcRenderer.send('ultra:pty-cmd', { kind: 'pty-detach', sessionId, token })
+    },
+    write(sessionId: string, bytes: Uint8Array) {
+      ipcRenderer.send('ultra:pty-cmd', { kind: 'pty-write', sessionId, bytes })
+    },
+    resize(sessionId: string, cols: number, rows: number) {
+      ipcRenderer.send('ultra:pty-cmd', { kind: 'pty-resize', sessionId, cols, rows })
+    },
+    ack(sessionId: string, bytes: number) {
+      ipcRenderer.send('ultra:pty-cmd', { kind: 'pty-ack', sessionId, bytes })
+    },
+    kill(sessionId: string) {
+      ipcRenderer.send('ultra:pty-cmd', { kind: 'pty-kill', sessionId })
+    },
+  },
   state: {
     load: () => ipcRenderer.invoke('ultra:state-load'),
     save: (data: unknown) => ipcRenderer.send('ultra:state-save', data),
@@ -74,6 +104,11 @@ const api: PreloadApi = {
   },
   config: {
     liveConfig: () => ipcRenderer.invoke('ultra:live-config'),
+    models: (agent: string) =>
+      ipcRenderer.invoke('ultra:models-list', agent) as Promise<{
+        models: Array<{ id: string; displayName?: string; isDefault?: boolean }>
+        unavailable?: string
+      }>,
   },
   project: {
     select: () => ipcRenderer.invoke('ultra:project-select') as Promise<string | null>,

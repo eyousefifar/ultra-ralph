@@ -2,11 +2,13 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test, expect, _electron, electronExecutable, MAIN_ENTRY, launchEnv } from './fixtures'
+import { BASH, writeFakeWorker, writeFakeSkillProbe } from './pty-fakes'
 
-// P8 live CLI path (inv.row17): with CLI routes configured host-side, a live run
-// spawns the configured command per node through the same engine contract.
-// r2: the PRODUCTION Run button drives live mode (not the test bridge), and
-// per-agent routes (ULTRA_LIVE_CLI_<AGENT>) work without the generic fallback.
+// Interactive live runs (docs/platform/pty-engine.md): with CLI routes
+// configured host-side, a live run spawns each node's harness inside a real
+// PTY through the same engine contract. r2: the PRODUCTION Run button drives
+// live mode (not the test bridge), and per-agent routes
+// (ULTRA_LIVE_CLI_<AGENT>) work without the generic fallback.
 
 const stats = (win: import('@playwright/test').Page) =>
   win.evaluate(() =>
@@ -26,28 +28,12 @@ async function seedSelectedProject(win: import('@playwright/test').Page): Promis
   return dir
 }
 
-function writeAgentCli(dir: string, name: string, marker: string): string {
-  const cli = path.join(dir, name)
-  fs.writeFileSync(
-    cli,
-    `let input = '';
-process.stdin.on('data', (d) => { input += d });
-process.stdin.on('end', () => {
-  const task = JSON.parse(input);
-  process.stdout.write(JSON.stringify({ type: 'log', level: 'info', line: '${marker} ' + task.nodeId }) + '\\n');
-  process.stdout.write(JSON.stringify({ type: 'status', status: 'ok' }) + '\\n');
-  process.exit(0);
-});`,
-  )
-  return cli
-}
-
 test.describe(() => {
-  test('the Run button starts a live run and each agent uses its own CLI route', async () => {
-    test.setTimeout(30_000)
+  test('the Run button starts an interactive live run and each agent uses its own CLI route', async () => {
+    test.setTimeout(45_000)
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ultra-live-'))
-    const zcodeCli = writeAgentCli(dir, 'zcode-cli.cjs', 'zcode-cli ran')
-    const codexCli = writeAgentCli(dir, 'codex-cli.cjs', 'codex-cli ran')
+    const zcodeScript = writeFakeWorker(dir, 'zcode-fake.sh', 'zcode-fake ran')
+    const codexScript = writeFakeWorker(dir, 'codex-fake.sh', 'codex-fake ran')
     const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'ultra-live-ud-'))
     // per-agent routes ONLY — the generic ULTRA_LIVE_CLI is deliberately absent
     const app = await _electron.launch({
@@ -56,10 +42,10 @@ test.describe(() => {
       env: launchEnv({
         ULTRA_USER_DATA: userData,
         ULTRA_TEST: '1',
-        ULTRA_LIVE_CLI_ZCODE: process.execPath,
-        ULTRA_LIVE_CLI_ARGS_ZCODE: zcodeCli,
-        ULTRA_LIVE_CLI_CODEX: process.execPath,
-        ULTRA_LIVE_CLI_ARGS_CODEX: codexCli,
+        ULTRA_LIVE_CLI_ZCODE: BASH,
+        ULTRA_LIVE_CLI_ARGS_ZCODE: zcodeScript,
+        ULTRA_LIVE_CLI_CODEX: BASH,
+        ULTRA_LIVE_CLI_ARGS_CODEX: codexScript,
       }),
     })
     const win = await app.firstWindow()
@@ -73,8 +59,8 @@ test.describe(() => {
       api?.loadCanvasGraph(g)
     }, {
       nodes: [
-        { id: 'node-live-a', kind: 'agent', agent: 'zcode', label: 'Live A', position: { x: 80, y: 220 }, inputs: [], output: { id: 'a-out', kind: 'json' } },
-        { id: 'node-live-b', kind: 'agent', agent: 'codex', label: 'Live B', position: { x: 400, y: 220 }, inputs: [], output: { id: 'b-out', kind: 'json' } },
+        { id: 'node-live-a', kind: 'agent', agent: 'zcode', label: 'Live A', prompt: 'work on alpha', position: { x: 80, y: 220 }, inputs: [], output: { id: 'a-out', kind: 'json' } },
+        { id: 'node-live-b', kind: 'agent', agent: 'codex', label: 'Live B', prompt: 'work on beta', position: { x: 400, y: 220 }, inputs: [], output: { id: 'b-out', kind: 'json' } },
       ],
       edges: [],
     })
@@ -82,17 +68,19 @@ test.describe(() => {
     const runButton = win.getByTestId('run-button')
     await expect(runButton).toBeEnabled()
     await runButton.click()
-    // the blocking review sheet gates the run (frame 3)
+    // the blocking review sheet gates the run (frame 3) and discloses the
+    // interactive terminal + output protocol
     await expect(win.getByTestId('run-review')).toBeVisible()
+    await expect(win.getByTestId('run-review-rights')).toContainText('live terminal')
     await win.getByTestId('run-review-confirm').click()
     await expect(win.getByTestId('cancel-run')).toBeVisible()
 
-    await expect.poll(async () => (await stats(win))?.finished, { timeout: 15_000 }).toBe(true)
+    await expect.poll(async () => (await stats(win))?.finished, { timeout: 30_000 }).toBe(true)
     await expect(win.getByTestId('chip-node-live-a')).toHaveAttribute('data-status', 'ok')
     await expect(win.getByTestId('chip-node-live-b')).toHaveAttribute('data-status', 'ok')
-    // each node's log line carries its OWN agent's CLI marker — per-agent routing
-    await expect(win.getByTestId('timeline-rows')).toContainText('zcode-cli ran node-live-a')
-    await expect(win.getByTestId('timeline-rows')).toContainText('codex-cli ran node-live-b')
+    // each node's payload carries its OWN agent's marker — per-agent routing
+    await expect(win.getByTestId('timeline-rows')).toContainText('zcode-fake ran')
+    await expect(win.getByTestId('timeline-rows')).toContainText('codex-fake ran')
     await expect(win.getByTestId('run-error')).toHaveCount(0)
     // the settled run re-arms the control
     await expect(runButton).toBeEnabled()
@@ -100,10 +88,10 @@ test.describe(() => {
   })
 
   test('a connected graph authored out of order executes in edge order', async () => {
-    test.setTimeout(30_000)
+    test.setTimeout(45_000)
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ultra-live-'))
-    const zcodeCli = writeAgentCli(dir, 'zcode-cli.cjs', 'upstream ran')
-    const codexCli = writeAgentCli(dir, 'codex-cli.cjs', 'downstream ran')
+    const zcodeScript = writeFakeWorker(dir, 'zcode-fake.sh', 'upstream ran')
+    const codexScript = writeFakeWorker(dir, 'codex-fake.sh', 'downstream ran')
     const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'ultra-live-ud-'))
     const app = await _electron.launch({
       args: [MAIN_ENTRY],
@@ -111,10 +99,10 @@ test.describe(() => {
       env: launchEnv({
         ULTRA_USER_DATA: userData,
         ULTRA_TEST: '1',
-        ULTRA_LIVE_CLI_ZCODE: process.execPath,
-        ULTRA_LIVE_CLI_ARGS_ZCODE: zcodeCli,
-        ULTRA_LIVE_CLI_CODEX: process.execPath,
-        ULTRA_LIVE_CLI_ARGS_CODEX: codexCli,
+        ULTRA_LIVE_CLI_ZCODE: BASH,
+        ULTRA_LIVE_CLI_ARGS_ZCODE: zcodeScript,
+        ULTRA_LIVE_CLI_CODEX: BASH,
+        ULTRA_LIVE_CLI_ARGS_CODEX: codexScript,
       }),
     })
     const win = await app.firstWindow()
@@ -128,8 +116,8 @@ test.describe(() => {
       api?.loadCanvasGraph(g)
     }, {
       nodes: [
-        { id: 'node-order-b', kind: 'agent', agent: 'codex', label: 'Order B', position: { x: 400, y: 220 }, inputs: [{ id: 'b-in', kind: 'json' }], output: { id: 'b-out', kind: 'json' } },
-        { id: 'node-order-a', kind: 'agent', agent: 'zcode', label: 'Order A', position: { x: 80, y: 220 }, inputs: [], output: { id: 'a-out', kind: 'json' } },
+        { id: 'node-order-b', kind: 'agent', agent: 'codex', label: 'Order B', prompt: 'downstream task', position: { x: 400, y: 220 }, inputs: [{ id: 'b-in', kind: 'json' }], output: { id: 'b-out', kind: 'json' } },
+        { id: 'node-order-a', kind: 'agent', agent: 'zcode', label: 'Order A', prompt: 'upstream task', position: { x: 80, y: 220 }, inputs: [], output: { id: 'a-out', kind: 'json' } },
       ],
       edges: [
         { id: 'edge-a-b', source: 'node-order-a', sourcePort: 'a-out', target: 'node-order-b', targetPort: 'b-in', kind: 'data', onTheWire: 'json → json', runStatus: 'idle' },
@@ -138,43 +126,22 @@ test.describe(() => {
     await seedSelectedProject(win)
     await win.getByTestId('run-button').click()
     await win.getByTestId('run-review-confirm').click()
-    await expect.poll(async () => (await stats(win))?.finished, { timeout: 15_000 }).toBe(true)
-    // upstream A's log line precedes downstream B's in the timeline
+    await expect.poll(async () => (await stats(win))?.finished, { timeout: 30_000 }).toBe(true)
+    // upstream A's payload precedes downstream B's in the timeline
     const rows = await win.getByTestId('timeline-rows').textContent()
-    expect(rows).toContain('upstream ran node-order-a')
-    expect(rows).toContain('downstream ran node-order-b')
+    expect(rows).toContain('upstream ran')
+    expect(rows).toContain('downstream ran')
     expect(rows!.indexOf('upstream ran')).toBeLessThan(rows!.indexOf('downstream ran'))
     await app.close()
   })
 
   test('an attached skill is materialized into the node workspace, and only there', async () => {
-    test.setTimeout(30_000)
+    test.setTimeout(45_000)
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ultra-live-'))
-    // node A checks its OWN advertised paths; node B (no attachments) must NOT
+    // node A expects its advertised paths; node B (no attachments) must NOT
     // see A's skill packages: per-node workspace isolation (P8 review r4)
-    const cli = path.join(dir, 'skill-check.cjs')
-    fs.writeFileSync(
-      cli,
-      `let input = '';
-process.stdin.on('data', (d) => { input += d });
-process.stdin.on('end', () => {
-  const fs = require('fs');
-  const task = JSON.parse(input);
-  const NL = String.fromCharCode(10);
-  if (task.nodeId === 'node-skill-a') {
-    const present = fs.existsSync('.agents/skills/skill-workspace-skill/SKILL.md')
-      && fs.existsSync('.grok/skills/skill-workspace-skill/SKILL.md');
-    process.stdout.write(JSON.stringify({ type: 'log', level: 'info', line: present ? 'skill-file-present' : 'skill-file-MISSING' }) + NL);
-    process.stdout.write(JSON.stringify({ type: 'status', status: present ? 'ok' : 'failed' }) + NL);
-    process.exit(present ? 0 : 1);
-  }
-  const leaked = fs.existsSync('.agents/skills/skill-workspace-skill')
-    || fs.readdirSync('..').filter((d) => d.indexOf('w-') === 0).length !== 1;
-  process.stdout.write(JSON.stringify({ type: 'log', level: 'info', line: leaked ? 'isolation-LEAK' : 'isolation-ok' }) + NL);
-  process.stdout.write(JSON.stringify({ type: 'status', status: leaked ? 'failed' : 'ok' }) + NL);
-  process.exit(leaked ? 1 : 0);
-});`,
-    )
+    const probeA = writeFakeSkillProbe(dir, 'probe-a.sh', 'yes')
+    const probeB = writeFakeSkillProbe(dir, 'probe-b.sh', 'no')
     const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'ultra-live-ud-'))
     const app = await _electron.launch({
       args: [MAIN_ENTRY],
@@ -182,8 +149,10 @@ process.stdin.on('end', () => {
       env: launchEnv({
         ULTRA_USER_DATA: userData,
         ULTRA_TEST: '1',
-        ULTRA_LIVE_CLI_ZCODE: process.execPath,
-        ULTRA_LIVE_CLI_ARGS_ZCODE: cli,
+        ULTRA_LIVE_CLI_ZCODE: BASH,
+        ULTRA_LIVE_CLI_ARGS_ZCODE: `${probeA} yes`,
+        ULTRA_LIVE_CLI_CODEX: BASH,
+        ULTRA_LIVE_CLI_ARGS_CODEX: `${probeB} no`,
       }),
     })
     const win = await app.firstWindow()
@@ -195,8 +164,8 @@ process.stdin.on('end', () => {
       api?.loadCanvasGraph(g)
     }, {
       nodes: [
-        { id: 'node-skill-a', kind: 'agent', agent: 'zcode', label: 'Skilled', position: { x: 80, y: 220 }, inputs: [], output: { id: 'sa-out', kind: 'json' } },
-        { id: 'node-skill-b', kind: 'agent', agent: 'zcode', label: 'Bystander', position: { x: 400, y: 220 }, inputs: [], output: { id: 'sb-out', kind: 'json' } },
+        { id: 'node-skill-a', kind: 'agent', agent: 'zcode', label: 'Skilled', prompt: 'check skills', position: { x: 80, y: 220 }, inputs: [], output: { id: 'sa-out', kind: 'json' } },
+        { id: 'node-skill-b', kind: 'agent', agent: 'codex', label: 'Bystander', prompt: 'check nothing', position: { x: 400, y: 220 }, inputs: [], output: { id: 'sb-out', kind: 'json' } },
       ],
       edges: [],
     })
@@ -214,7 +183,7 @@ process.stdin.on('end', () => {
     await seedSelectedProject(win)
     await win.getByTestId('run-button').click()
     await win.getByTestId('run-review-confirm').click()
-    await expect.poll(async () => (await stats(win))?.finished, { timeout: 15_000 }).toBe(true)
+    await expect.poll(async () => (await stats(win))?.finished, { timeout: 30_000 }).toBe(true)
     // A sees its skill at the advertised path; B sees nothing of A's — its own
     // parent directory holds exactly one workspace: B's
     await expect(win.getByTestId('timeline-rows')).toContainText('skill-file-present')
@@ -228,7 +197,7 @@ process.stdin.on('end', () => {
   test('a graph whose agent has no CLI route is refused before anything starts', async () => {
     test.setTimeout(30_000)
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ultra-live-'))
-    const claudeCli = writeAgentCli(dir, 'claude-cli.cjs', 'claude-cli ran')
+    const claudeScript = writeFakeWorker(dir, 'claude-fake.sh', 'claude-fake ran')
     const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'ultra-live-ud-'))
     // route for claude only — the graph also asks for grok, which has no route
     const app = await _electron.launch({
@@ -237,8 +206,8 @@ process.stdin.on('end', () => {
       env: launchEnv({
         ULTRA_USER_DATA: userData,
         ULTRA_TEST: '1',
-        ULTRA_LIVE_CLI_CLAUDE: process.execPath,
-        ULTRA_LIVE_CLI_ARGS_CLAUDE: claudeCli,
+        ULTRA_LIVE_CLI_CLAUDE: BASH,
+        ULTRA_LIVE_CLI_ARGS_CLAUDE: claudeScript,
       }),
     })
     const win = await app.firstWindow()
@@ -250,8 +219,8 @@ process.stdin.on('end', () => {
       api?.loadCanvasGraph(g)
     }, {
       nodes: [
-        { id: 'node-live-a', kind: 'agent', agent: 'claude', label: 'Live A', position: { x: 80, y: 220 }, inputs: [], output: { id: 'a-out', kind: 'json' } },
-        { id: 'node-live-b', kind: 'agent', agent: 'grok', label: 'Live B', position: { x: 400, y: 220 }, inputs: [], output: { id: 'b-out', kind: 'json' } },
+        { id: 'node-live-a', kind: 'agent', agent: 'claude', label: 'Live A', prompt: 'work', position: { x: 80, y: 220 }, inputs: [], output: { id: 'a-out', kind: 'json' } },
+        { id: 'node-live-b', kind: 'agent', agent: 'grok', label: 'Live B', prompt: 'work', position: { x: 400, y: 220 }, inputs: [], output: { id: 'b-out', kind: 'json' } },
       ],
       edges: [],
     })
