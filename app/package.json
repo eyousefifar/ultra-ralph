@@ -6,20 +6,23 @@
   "repository": "github:eyousefifar/ultra-ralph",
   "main": "out/main/index.js",
   "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "dev": "electron-vite dev",
     "build": "electron-vite build && esbuild src/run-host/main.ts --bundle --platform=node --format=cjs --external:electron --external:@lydell/node-pty --outfile=out/main/run-host.cjs",
     "typecheck": "npm run typecheck:node && npm run typecheck:web",
     "typecheck:node": "tsc --noEmit -p tsconfig.node.json --composite false",
     "typecheck:web": "tsc --noEmit -p tsconfig.web.json --composite false",
-    "ratchet": "bun scripts/ratchet.ts",
-    "test:unit": "vitest run",
-    "test:e2e": "playwright test --project=source",
-    "test:e2e:release": "playwright test --project=release",
+    "ratchet": "node scripts/ratchet.ts",
+    "test:unit": "node scripts/check-node.mjs && vitest run",
+    "test:e2e": "node scripts/check-node.mjs && playwright test --project=source",
+    "test:e2e:release": "node scripts/check-node.mjs && playwright test --project=release",
     "dist": "npm run build && electron-builder --mac --arm64",
     "verify": "npm run typecheck && npm run ratchet && npm run test:unit && npm run build && npm run test:e2e",
-    "verify:release": "bun scripts/gate-report.ts release",
-    "verify:providers": "bun scripts/gate-report.ts providers"
+    "verify:release": "node scripts/gate-report.ts release",
+    "verify:providers": "node scripts/gate-report.ts providers"
   },
   "dependencies": {
     "@codemirror/lang-markdown": "^6.5.2",

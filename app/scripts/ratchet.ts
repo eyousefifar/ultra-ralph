@@ -60,7 +60,7 @@ if (process.argv.includes('--report')) {
 }
 
 if (!existsSync(BASELINE_PATH)) {
-  console.error('ratchets.json missing — create it from `bun scripts/ratchet.ts --report`.')
+  console.error('ratchets.json missing — create it from `node scripts/ratchet.ts --report`.')
   process.exit(1)
 }
 
