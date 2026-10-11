@@ -1,9 +1,9 @@
 {
   "fileLines": {
     "src/renderer/src/stores/live-graph.test.ts": 619,
-    "src/renderer/src/stores/run-store.ts": 451,
+    "src/renderer/src/stores/run-store.ts": 467,
     "src/renderer/src/stores/graph-store.ts": 440,
-    "src/shared/run-host/run-engine.ts": 521
+    "src/shared/run-host/run-engine.ts": 530
   },
   "tsExpectError": 0
 }

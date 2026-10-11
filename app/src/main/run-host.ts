@@ -128,7 +128,9 @@ function sendHostNotice(message: string): void {
 
 function forkHost(): void {
   const generation = lifecycle.generation
-  child = utilityProcess.fork(join(import.meta.dirname, 'run-host.cjs'))
+  // Agent-bus bridge (docs/platform/agent-bus.md): packaged = extraResources; dev = repo tree.
+  const bridge = app.isPackaged ? join(process.resourcesPath, 'ultra-mcp-bridge.cjs') : join(import.meta.dirname, '..', '..', 'resources', 'ultra-mcp-bridge.cjs')
+  child = utilityProcess.fork(join(import.meta.dirname, 'run-host.cjs'), [], { env: { ...process.env, ULTRA_BUS_BRIDGE: bridge } })
   lifecycle.markSpawned()
 
   child.on('message', (msg) => {

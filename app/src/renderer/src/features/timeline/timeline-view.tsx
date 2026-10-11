@@ -82,6 +82,24 @@ export const TimelineView = observer(function TimelineView() {
             {gateLabel}
           </span>
         )}
+        {/* Agent-bus consults (docs/platform/agent-bus.md): one chip per consult,
+            nested under its caller — the consultee PTY itself lives in Execution. */}
+        {Object.entries(runStore.consults).map(([consultId, consult]) => (
+          <span
+            key={consultId}
+            data-testid={`consult-chip-${consultId}`}
+            data-status={consult.status}
+            className={`rounded-full border px-2 py-0.5 font-mono text-[10px] ${
+              consult.status === 'ok'
+                ? 'border-status-green text-status-green'
+                : consult.status === 'running'
+                  ? 'border-status-orange text-status-orange'
+                  : 'border-status-red text-status-red'
+            }`}
+          >
+            ↳ {consult.nodeId}→{consult.agent} · {consult.status}
+          </span>
+        ))}
         <span className="ml-auto font-mono text-[11px] text-muted-foreground">
           {logLines.length} lines · dropped {runStore.dropped}
         </span>

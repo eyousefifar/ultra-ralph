@@ -17,6 +17,7 @@ import { createPtyRegistry } from './pty-registry'
 import { createPtyDriver } from './pty-driver'
 import { createRunEngine, type RunEngine, type RunNodeInput } from '../shared/run-host/run-engine'
 import type { RunEventT } from '../shared/contracts/run'
+import { createLiveBus } from './bus/live'
 
 // Run-host entry, forked via utilityProcess.fork (out/main/run-host.cjs — CJS:
 // utilityProcess loads CommonJS even under a "type": "module" app). Control and the
@@ -218,6 +219,30 @@ function startRun(req: StartRunRequestT): void {
       const manifestRoot = fs.mkdtempSync(path.join(os.tmpdir(), `ultra-manifest-${currentRunId}-`))
       const skillsByNode = req.skillsByNode ?? {}
       const nodeDests: string[] = []
+      let engineRef: RunEngine | null = null
+      const runAbort = new AbortController()
+      const nodeStatus = new Map<string, string>()
+      // Agent bus (docs/platform/agent-bus.md) — every setup failure inside
+      // degrades the run to the file protocol; the bus is an upgrade, never a
+      // gate. nodeWorkspace registers each workspace so the bus can decide
+      // per node whether its harness really has the tools.
+      const bus = createLiveBus({
+        runId: currentRunId,
+        env,
+        projectRoot,
+        wsRoot,
+        manifestRoot,
+        skillsByNode,
+        registry: ptyRegistry,
+        agentOf: (id) => agentOf.get(id) ?? '',
+        routeFor,
+        statusOf: (id) => nodeStatus.get(id) ?? 'queued',
+        roleOf: (id) => (prompts.get(id) ?? '').slice(0, 200),
+        labelOf: (id) => agentNodes.find((n) => n.id === id)?.label ?? id,
+        agentNodeIds: agentNodes.map((n) => n.id),
+        emitExternal: (event) => engineRef?.emitExternal(event) ?? false,
+        signal: runAbort.signal,
+      })
       const nodeWorkspace = (nodeId: string): string => {
         const privateParent = fs.mkdtempSync(path.join(wsRoot, 'p-'))
         const dir = fs.mkdtempSync(path.join(privateParent, 'w-'))
@@ -227,6 +252,7 @@ function startRun(req: StartRunRequestT): void {
           materializeSkills(dir, attached, { manifestDir: path.join(manifestRoot, nodeId) })
         }
         nodeDests.push(dir)
+        bus.attachWorkspace(nodeId, dir)
         return dir
       }
       cleanupWorkspaces = (): void => {
@@ -259,18 +285,32 @@ function startRun(req: StartRunRequestT): void {
             workspaces: nodeWorkspace,
             models: (id: string) => agentNodes.find((n) => n.id === id)?.model ?? '',
             ...(Number.isFinite(nodeTimeoutMs) && nodeTimeoutMs > 0 ? { timeoutMs: nodeTimeoutMs } : {}),
+            ...(bus.available && bus.nodeEnabled(nodeId)
+              ? {
+                  env: bus.agentEnv(nodeId),
+                  bus: {
+                    hub: bus.hub,
+                    outputKind: (id: string) => agentNodes.find((n) => n.id === id)?.output.kind ?? ('text' as const),
+                  },
+                }
+              : {}),
           })
           await inner.runNode(emit, signal, nodeId, attempt, inputs)
         },
       }
       const engine = createRunEngine(graph, liveDriver, { logWindow: 256, runId: currentRunId })
+      engineRef = engine
       current = engine
-      engine.onEvent((event) => port.postMessage(event))
+      engine.onEvent((event) => {
+        if (event.type === 'node-status') nodeStatus.set(event.nodeId, event.status)
+        port.postMessage(event)
+      })
       // Same overlap guard as mock runs: during the cancel grace window the
       // stats status already reads 'cancelled', so only the active start
       // promise can keep a second engine out (P8 review r2).
-      activeStart = engine
-        .start({ fromNode: req.fromNode })
+      activeStart = bus
+        .start()
+        .then(() => engine.start({ fromNode: req.fromNode }))
         .catch((err: unknown) => {
           port.postMessage({ kind: 'error', message: String(err).slice(0, 300) })
         })
@@ -279,6 +319,10 @@ function startRun(req: StartRunRequestT): void {
           // Reap every harness group BEFORE the workspaces — the PTY
           // children's cwd — are swept. Session records stay replayable.
           await ptyRegistry.killAll()
+          bus.consults.dispose()
+          bus.hub.dispose()
+          runAbort.abort()
+          await bus.stop()
           if (nodeDests.length > 0 && currentRunId) {
             try {
               const retained = retainWorkspaces(projectRoot, nodeDests)

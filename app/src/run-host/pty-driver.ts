@@ -2,7 +2,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { RunDriver } from '../shared/run-host/run-engine'
 import { PromptDispatcher, DispatchError } from './pty-dispatch'
-import type { createPtyRegistry } from './pty-registry'
+import type { createPtyRegistry, PtySessionHandle } from './pty-registry'
+import type { BusHub } from './bus/hub'
 
 /**
  * Live PTY driver (docs/platform/pty-engine.md, execution-integration-plan.md
@@ -17,8 +18,11 @@ import type { createPtyRegistry } from './pty-registry'
  * - Completion = the `@@ULTRA:DONE@@` sentinel (fakes) OR a clean process
  *   exit after output was observed (the operator quits the harness when it is
  *   done). Early exit before any output = failure. Exit code ≠ 0 = failure.
- * - Payload = the harness's final answer in `ultra-output.md` (output
- *   protocol below). A missing payload file fails the node — fail-closed,
+ * - Completion ALSO = a bus report (agent-bus): `ultra_report` resolves the
+ *   node with its summary/data as the payload — no file read. The file
+ *   protocol stays as the fail-closed fallback for nodes that never report.
+ * - Payload = the harness's final answer (bus report summary, or
+ *   `ultra-output.md`). A missing payload fails the node — fail-closed,
  *   matching the engine's payload discipline.
  * - node-log events carry ONLY the payload: the engine joins every log line
  *   into the downstream input, so diagnostics ride session state instead.
@@ -30,6 +34,18 @@ export const OUTPUT_PROTOCOL = [
   'When the task is complete, write your final answer to the file `ultra-output.md`',
   'in the current working directory. The file is the payload downstream steps consume —',
   'keep it focused, and make sure it exists before you finish.',
+].join('\n')
+
+/** Appended when the node runs with agent-bus tools: the structured channel
+ *  takes precedence over the file. Both disclosures coexist — the file is the
+ *  fallback if the bus is unavailable. */
+export const BUS_OUTPUT_PROTOCOL = [
+  '--- Agent bus (Ultra Ralph) ---',
+  'This session has the `ultra_report` tool (your MCP client may namespace the name, e.g.',
+  '`ultra-ralph__ultra_report` — same tool). When the task is complete, report through it:',
+  '`summary` is your final answer (concise markdown — downstream agents read exactly this);',
+  '`data` is optional JSON for machine consumption. Validation problems come back as tool',
+  'errors — correct the arguments and call again. It replaces the ultra-output.md file.',
 ].join('\n')
 
 /** Upstream payloads are pasted into the composed prompt, bounded per input. */
@@ -57,6 +73,25 @@ export interface PtyDriverOptions {
   env?: Record<string, string>
   /** The node's selected model id, from the inspector's harness-fetched list. */
   models?: (nodeId: string) => string
+  /** Fires right after the PTY exists (dialog watchers in tests; the broker
+   *  uses bus.onSession for the session id alone). */
+  onSpawned?: (handle: PtySessionHandle) => void
+  /** Agent-bus integration (docs/platform/agent-bus.md): report-as-completion
+   *  plus the bus prompt disclosure. Absent = pure file-protocol node. */
+  bus?: {
+    hub: BusHub
+    /** Hub key override — consult segments report under `consult:<id>`.
+     *  Default for scheduled nodes: `node:<nodeId>`. */
+    key?: (nodeId: string) => string
+    /** The node's output port kind — a json port consumes `data` as payload. */
+    outputKind?: (nodeId: string) => 'text' | 'json'
+    /** Consult mode: no engine-visible events; the payload resolves through
+     *  onSettled (the broker owns consult event emission). */
+    silent?: boolean
+    onSettled?: (nodeId: string, payload: { summary: string; data?: unknown; full: string; via: 'bus' | 'file' } | null) => void
+    /** Fires once the PTY session exists (consult `running` events carry its id). */
+    onSession?: (sessionId: string) => void
+  }
 }
 
 /** Model selection rides ARGV where the harness accepts a flag. zcode has no
@@ -133,6 +168,11 @@ export function createPtyDriver(options: PtyDriverOptions): RunDriver {
         let sawOutput = false
         let stopObserving: (() => void) | null = null
         let timer: NodeJS.Timeout | null = null
+        const bus = options.bus
+        /** Consult mode: engine events are suppressed; the payload resolves
+         *  through onSettled — the broker owns consult event emission. */
+        const silent = bus?.silent === true
+        const emitSafe: typeof emit = silent ? () => {} : emit
 
         type Outcome = { kind: 'ok' } | { kind: 'failed'; detail: string; fatal?: boolean } | { kind: 'abort' }
         let completion: ((outcome: Outcome) => void) | null = null
@@ -149,7 +189,22 @@ export function createPtyDriver(options: PtyDriverOptions): RunDriver {
           cwd,
           env: { ...process.env, ...options.env } as Record<string, string>,
         })
-        emit({ type: 'node-status', nodeId, status: 'queued' })
+        options.bus?.onSession?.(handle.id)
+        options.onSpawned?.(handle)
+        emitSafe({ type: 'node-status', nodeId, status: 'queued' })
+
+        /** Report-as-completion: the first bus report resolves the node —
+         *  racing (and beating) the exit/sentinel heuristics. */
+        let busPayload: { summary: string; data?: unknown } | null = null
+        if (bus !== undefined) {
+          const busKey = bus.key?.(nodeId) ?? `node:${nodeId}`
+          bus.hub.register(busKey)
+          void bus.hub.wait(busKey).then((report) => {
+            if (report === null || settled) return
+            busPayload = report
+            completion?.({ kind: 'ok' })
+          })
+        }
 
         /** Single settle path: cleanup first, then exactly one verdict. */
         const settle = (outcome: Outcome): void => {
@@ -159,23 +214,45 @@ export function createPtyDriver(options: PtyDriverOptions): RunDriver {
           signal.removeEventListener('abort', onAbort)
           stopObserving?.()
           if (outcome.kind === 'abort') {
+            if (silent) bus?.onSettled?.(nodeId, null)
             resolve()
             return
           }
           if (outcome.kind === 'failed') {
             handle.setState('failed', outcome.detail)
+            if (silent) bus?.onSettled?.(nodeId, null)
             if (outcome.fatal) {
               reject(new Error(`pty-driver: ${outcome.detail}`))
               return
             }
             // Node-level failure: the run settles failed via sawFailure — the
             // reason rides the session state, the error channel stays clean.
-            emit({ type: 'node-status', nodeId, status: 'failed' })
+            emitSafe({ type: 'node-status', nodeId, status: 'failed' })
             resolve()
             return
           }
-          // Payload read happens INSIDE the settle gate: a missing payload file
-          // downgrades ok → failed without re-entering settle.
+          // Bus report wins: no file read, no fail-closed penalty.
+          if (busPayload !== null) {
+            const asJson = (bus?.outputKind?.(nodeId) ?? 'text') === 'json' && busPayload.data !== undefined
+            const payload = asJson ? JSON.stringify(busPayload.data) : busPayload.summary
+            for (const chunk of payloadLogChunks(payload)) {
+              emitSafe({ type: 'node-log', nodeId, level: 'info', line: chunk })
+            }
+            emitSafe({ type: 'node-status', nodeId, status: 'ok' })
+            handle.setState('completed')
+            if (silent) {
+              bus?.onSettled?.(nodeId, {
+                summary: busPayload.summary,
+                ...(busPayload.data !== undefined ? { data: busPayload.data } : {}),
+                full: busPayload.summary,
+                via: 'bus',
+              })
+            }
+            resolve()
+            return
+          }
+          // File fallback (unchanged law): missing payload downgrades ok → failed
+          // without re-entering settle.
           let payload: string
           try {
             const raw = fs.readFileSync(path.join(cwd, PAYLOAD_FILE), 'utf8')
@@ -184,15 +261,19 @@ export function createPtyDriver(options: PtyDriverOptions): RunDriver {
               : raw
           } catch {
             handle.setState('failed', `node finished but wrote no ${PAYLOAD_FILE} — output protocol not honored`)
-            emit({ type: 'node-status', nodeId, status: 'failed' })
+            if (silent) bus?.onSettled?.(nodeId, null)
+            emitSafe({ type: 'node-status', nodeId, status: 'failed' })
             resolve()
             return
           }
           for (const chunk of payloadLogChunks(payload)) {
-            emit({ type: 'node-log', nodeId, level: 'info', line: chunk })
+            emitSafe({ type: 'node-log', nodeId, level: 'info', line: chunk })
           }
-          emit({ type: 'node-status', nodeId, status: 'ok' })
+          emitSafe({ type: 'node-status', nodeId, status: 'ok' })
           handle.setState('completed')
+          if (silent) {
+            bus?.onSettled?.(nodeId, { summary: payload.slice(0, 8_000), full: payload, via: 'file' })
+          }
           resolve()
         }
 
@@ -204,7 +285,7 @@ export function createPtyDriver(options: PtyDriverOptions): RunDriver {
           sawOutput = true
           dispatcher.observe(chunk)
           // Sentinel line (fakes): a deliberate completion mark. The payload
-          // file law still applies — no file, no pass.
+          // law still applies — no report and no file, no pass.
           if (chunk.includes(SENTINEL_DONE)) complete()
         })
 
@@ -236,7 +317,12 @@ export function createPtyDriver(options: PtyDriverOptions): RunDriver {
         }
         signal.addEventListener('abort', onAbort, { once: true })
 
-        const composed = composePrompt(prompts(nodeId) + '\n\n' + OUTPUT_PROTOCOL, inputs)
+        const composed = composePrompt(
+          prompts(nodeId)
+            + '\n\n' + OUTPUT_PROTOCOL
+            + (bus !== undefined ? '\n\n' + BUS_OUTPUT_PROTOCOL : ''),
+          inputs,
+        )
         // The done promise is THE settle path — a completion racing the
         // dispatch (timeout, early exit, cancel) must settle immediately, not
         // queue behind the dispatch await.
@@ -250,7 +336,7 @@ export function createPtyDriver(options: PtyDriverOptions): RunDriver {
             // the run on post-segment driver emits).
             if (settled) return
             handle.setState('running')
-            emit({ type: 'node-status', nodeId, status: 'running' })
+            emitSafe({ type: 'node-status', nodeId, status: 'running' })
           } catch (err) {
             const detail = err instanceof DispatchError
               ? err.message
