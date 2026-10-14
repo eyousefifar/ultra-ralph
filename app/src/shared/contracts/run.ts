@@ -85,6 +85,33 @@ export const RunEvent = Type.Union([
     reason: Type.Optional(Type.Union([Type.Literal('below-threshold'), Type.Literal('no-verdict'), Type.Literal('node-failed')])),
   }, { additionalProperties: false }),
   Type.Object({ ...Envelope, type: Type.Literal('run-finished'), status: RunFinishedStatus, totalTokens: Type.Integer({ minimum: 0 }), totalCostUsd: Type.Number({ minimum: 0 }), dropped: Type.Integer({ minimum: 0 }), /** Host-observed ack horizon at settlement. */ ackedThrough: Type.Integer({ minimum: 0 }) }, { additionalProperties: false }),
+  /** Agent-bus structured report (docs/platform/agent-bus.md): a node delivered
+   *  its result through the ultra_report tool (source 'bus') or its payload
+   *  file was adopted with structured data attached (source 'file'). The
+   *  node-log stream still carries the payload TEXT; this event carries the
+   *  machine-consumable part. Emitted via the engine's external path. */
+  Type.Object({
+    ...Envelope,
+    type: Type.Literal('node-report'),
+    nodeId: NodeId,
+    summary: Type.String({ minLength: 1, maxLength: 8_000 }),
+    data: Type.Optional(Type.Unknown()),
+    source: Type.Union([Type.Literal('bus'), Type.Literal('file')]),
+  }, { additionalProperties: false }),
+  /** Agent-bus consult lifecycle: node `nodeId` called ultra_consult on
+   *  `agent`. The consultee runs in its own PTY session (childSessionId, set
+   *  once running) visible in the Execution tab; `detail` bounds failure text. */
+  Type.Object({
+    ...Envelope,
+    type: Type.Literal('node-consult'),
+    consultId: Type.String({ minLength: 1, maxLength: 64 }),
+    nodeId: NodeId,
+    agent: NodeId,
+    status: Type.Union([Type.Literal('running'), Type.Literal('ok'), Type.Literal('failed'), Type.Literal('cancelled')]),
+    childSessionId: Type.Optional(Type.String({ pattern: '^pty-[a-z0-9-]+$' })),
+    question: Type.String({ minLength: 1, maxLength: 8_000 }),
+    detail: Type.Optional(Type.String({ maxLength: 300 })),
+  }, { additionalProperties: false }),
 ])
 
 export type RunEventT = Static<typeof RunEvent>

@@ -2,6 +2,8 @@ import { Type, type Static } from '@sinclair/typebox'
 import { GraphDef, NodeId, RunId } from './graph'
 import { RunEvent } from './run'
 import { SkillSpec } from './skills'
+import { PtyAttachedNotice, PtyDataNotice, PtySessionNotice } from './pty'
+import { ListModelsRequest } from './models'
 
 /**
  * Control channel: renderer → run host. Requests are validated with Value.Check
@@ -52,7 +54,7 @@ export const PingRequest = Type.Object({ kind: Type.Literal('ping') }, { additio
 /** Main → utility at app quit: cancel the active run and reap CLI process trees. */
 export const ShutdownRequest = Type.Object({ kind: Type.Literal('shutdown') }, { additionalProperties: false })
 
-export const ControlRequest = Type.Union([StartRunRequest, CancelRunRequest, AckRequest, PingRequest, ShutdownRequest])
+export const ControlRequest = Type.Union([StartRunRequest, CancelRunRequest, AckRequest, PingRequest, ShutdownRequest, ListModelsRequest])
 
 export type StartRunRequestT = Static<typeof StartRunRequest>
 export type ControlRequestT = Static<typeof ControlRequest>
@@ -112,6 +114,12 @@ export const PersistenceErrorNotice = Type.Object(
   { kind: Type.Literal('persistence-error'), message: Type.String({ minLength: 1, maxLength: 200 }) },
   { additionalProperties: false },
 )
+
+/** Utility → main → renderer: live PTY session notices. Sessions are owned by
+ *  the run-host and replayed from ITS ring on attach — they never enter the
+ *  main-side event buffer (docs/platform/pty-engine.md §2). */
+export const PtyHostMessage = Type.Union([PtySessionNotice, PtyAttachedNotice, PtyDataNotice])
+export type PtyHostMessageT = Static<typeof PtyHostMessage>
 
 export const HostMessage = Type.Union([
   RunEvent,

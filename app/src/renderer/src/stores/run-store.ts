@@ -58,6 +58,11 @@ export class RunStore {
   versionBumped = false
   /** Engine-certified completions (`node-complete`); the event ring is lossy. */
   completedNodes: Record<string, boolean> = {}
+  /** Agent-bus structured reports per node (docs/platform/agent-bus.md) —
+   *  summary/data as delivered by ultra_report, plus the fallback source. */
+  reports: Record<string, { summary: string; data?: unknown; source: 'bus' | 'file' }> = {}
+  /** Consult lifecycle rows keyed by consultId (nested under the caller). */
+  consults: Record<string, { nodeId: string; agent: string; status: string; childSessionId?: string; question: string; detail?: string }> = {}
   /** Live routes exist host-side; resolved once at startup from main (P8 r2). */
   liveAvailable = false
   /** A packaged update was found; shown outside the run surface entirely. */
@@ -89,6 +94,8 @@ export class RunStore {
       gateVerdicts: observable,
       versionBumped: observable,
       completedNodes: observable,
+      reports: observable,
+      consults: observable,
       canPublish: computed,
       settledStatus: observable,
       attempts: observable,
@@ -329,6 +336,8 @@ export class RunStore {
       this.settledStatus = null
       this.versionBumped = false
       this.completedNodes = {}
+      this.reports = {}
+      this.consults = {}
       this.attempts = {}
       this.lastResults = {}
       this.attemptSummary = {}
@@ -351,6 +360,13 @@ export class RunStore {
         if (this.logLines.length > LOG_LINES_LIMIT) this.logLines.splice(0, this.logLines.length - LOG_LINES_LIMIT)
       }
       if (event.type === 'node-status') this.nodeStatus[event.nodeId] = event.status
+      if (event.type === 'node-report') {
+        this.reports[event.nodeId] = { summary: event.summary, ...(event.data !== undefined ? { data: event.data } : {}), source: event.source }
+      }
+      if (event.type === 'node-consult') {
+        const { childSessionId, detail } = event
+        this.consults[event.consultId] = { nodeId: event.nodeId, agent: event.agent, status: event.status, question: event.question, ...(childSessionId !== undefined ? { childSessionId } : {}), ...(detail !== undefined ? { detail } : {}) }
+      }
       // Publish creates the next graph version (inv.row5) when the ENGINE confirms
       // the passed gate's blocked node completed — a driver-emitted `ok` is not
       // authoritative (its invocation may still reject). Per-run dedup applies.

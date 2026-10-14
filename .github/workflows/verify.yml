@@ -1,0 +1,41 @@
+# Full verify chain on every push/PR. macOS arm64 is REQUIRED, not a preference:
+# the e2e visual baselines (e2e/frames.spec.ts-snapshots/*-darwin.png) are
+# darwin-cut, and the PTY suites need real Node (the check-node guard refuses
+# the Bun shim; runners ship real Node via setup-node).
+name: verify
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: verify-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: macos-14
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: Verify (typecheck + ratchet + unit + build + e2e)
+        run: npm run verify
+      - name: Upload failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: app/test-results
+          if-no-files-found: ignore

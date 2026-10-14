@@ -60,17 +60,26 @@ test.describe(() => {
   })
 })
 
-test('after accepting v8 the version-creating controls are disabled', async ({ win }) => {
+test('versions grow past v8: publish follows the draft rule, restore and patches keep creating', async ({ win }) => {
+  // The design-shot "v8 ceiling" was superseded: the store grows versions
+  // unboundedly (prompt-store.test.ts — "accepting a patch past v8 stores
+  // version 9 rather than refusing"); publish is enabled exactly for drafts.
   await win.getByTestId('tab-studio').click()
   await win.getByTestId('patch-generate').click()
   await win.getByTestId('patch-accept').click()
   await expect(win.getByTestId('prompt-version-8')).toBeVisible()
-  // the ceiling is final: no impossible v9 offers
+  // v8 is a draft: publish offers the next version
+  await expect(win.getByTestId('prompt-publish')).toBeEnabled()
+  await expect(win.getByTestId('prompt-publish')).toContainText('Publish → v9')
+  // a frozen version is not publishable
+  await win.getByTestId('prompt-version-5').click()
   await expect(win.getByTestId('prompt-publish')).toBeDisabled()
-  await expect(win.getByTestId('prompt-restore-5')).toBeDisabled()
-  // the accepted v8 is the selected draft
-  await expect(win.getByTestId('prompt-status-strip')).toContainText('v8')
-  // a further proposal at v8 cannot be accepted either
+  // restore copies frozen v5 into a new draft (select cleared the proposal)
+  await win.getByTestId('prompt-restore-5').click()
+  await expect(win.getByTestId('prompt-version-9')).toBeVisible()
+  await expect(win.getByTestId('prompt-status-strip')).toContainText('v9')
+  // patches keep creating: v9 → v10
   await win.getByTestId('patch-generate').click()
-  await expect(win.getByTestId('patch-accept')).toBeDisabled()
+  await win.getByTestId('patch-accept').click()
+  await expect(win.getByTestId('prompt-version-10')).toBeVisible()
 })

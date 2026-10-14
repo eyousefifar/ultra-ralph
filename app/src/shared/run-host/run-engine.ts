@@ -177,8 +177,8 @@ export function createRunEngine(graph: GraphDefT, driver: RunDriver, options: Ru
   let onEvent: ((event: RunEventT) => void) | null = null
   let resolveSettled: ((value: 'cancelled' | PromiseLike<'cancelled'>) => void) | null = null
 
-  function emit(partial: EmitInput): boolean {
-    if (!finishing && (state === 'settled' || cancelled)) return false
+  function emit(partial: EmitInput, opts?: { throughCancel?: boolean }): boolean {
+    if (!finishing && (state === 'settled' || (cancelled && opts?.throughCancel !== true))) return false
     const stamped: EmitInput = { ...partial }
     if ('nodeId' in stamped && !('attempt' in stamped)) {
       const attempt = attemptByNode.get(stamped.nodeId) ?? 1
@@ -199,6 +199,14 @@ export function createRunEngine(graph: GraphDefT, driver: RunDriver, options: Ru
     }
     onEvent?.(candidate)
     return true
+  }
+
+  /** Broker-side admission (agent-bus): admits through the cancel grace
+   *  window (a cancelled run's consult teardown must still render), never
+   *  after settle. Throws on contract violation, like every emit path. */
+  function emitExternal(partial: EmitInput): boolean {
+    if (finishing || state === 'settled') return false
+    return emit(partial, { throughCancel: true })
   }
 
   function settle(status: RunFinishedStatusT): void {
@@ -484,6 +492,7 @@ export function createRunEngine(graph: GraphDefT, driver: RunDriver, options: Ru
       onEvent = handler
     },
     start,
+    emitExternal,
     ack(runIdScoped, seq) {
       if (runIdScoped !== runId) return
       const through = Math.min(seq, lastSeq)

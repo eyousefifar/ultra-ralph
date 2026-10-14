@@ -13,7 +13,9 @@ export default defineConfig({
   projects: [
     {
       name: 'source',
-      testIgnore: ['packaged-perf.spec.ts', 'update-lifecycle.spec.ts'],
+      // z-*.spec.ts are ON-DEMAND: z-demo keeps an app open for the operator,
+      // z-run spends a real harness task (run them explicitly).
+      testIgnore: ['packaged-perf.spec.ts', 'update-lifecycle.spec.ts', '**/z-*.spec.ts'],
     },
     {
       name: 'release',

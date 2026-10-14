@@ -59,6 +59,12 @@ export interface RunEngine {
   /** Abort the driver; the run settles cancelled (idempotent). */
   cancel(): void
   stats(): RunEngineStats
+  /** Host-side event admission OUTSIDE any driver segment (agent-bus: broker
+   *  events like node-report / node-consult). Same dense-seq discipline as
+   *  driver events — the engine owns every sequence. Admits through the cancel
+   *  grace window (teardown statuses must still render) but never after
+   *  settle. Throws on contract violation, like every emit path. */
+  emitExternal(partial: EmitInput): boolean
 }
 
 export interface RunEngineOptions {

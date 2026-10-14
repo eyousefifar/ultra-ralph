@@ -14,6 +14,16 @@ directories:
 files:
   - out/**
   - package.json
+  # Native PTY module: cannot be bundled into run-host.cjs — it must load its
+  # prebuilt .node binary from the real filesystem (docs/platform/pty-engine.md).
+  - node_modules/@lydell/node-pty/**
+asarUnpack:
+  - node_modules/@lydell/node-pty/**
+# Agent-bus bridge (docs/platform/agent-bus.md): the harness CLIs spawn it as
+# an MCP stdio server, so it must be a real file OUTSIDE the asar archive.
+extraResources:
+  - from: resources/ultra-mcp-bridge.cjs
+    to: ultra-mcp-bridge.cjs
 mac:
   target:
     - target: dmg
