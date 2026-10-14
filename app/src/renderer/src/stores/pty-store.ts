@@ -1,4 +1,4 @@
-import { action, computed, observable } from 'mobx'
+import { action, computed, makeObservable, observable } from 'mobx'
 import { Value } from '@sinclair/typebox/value'
 import { PtyAttachedNotice, PtySessionNotice, type PtyAttachedNoticeT, type PtySessionNoticeT, type PtySessionStateT } from '@shared/contracts/pty'
 
@@ -31,6 +31,13 @@ class PtyStore {
   readonly sessions = observable.map<string, PtySessionView>({}, { deep: false })
   readonly activeId = observable.box<string | null>(null)
   private initialized = false
+
+  constructor() {
+    // Legacy `@computed` decorators don't survive esbuild's transform without
+    // `experimentalDecorators` (and don't typecheck under MobX 7's signatures)
+    // — annotate the computed getters explicitly instead.
+    makeObservable(this, { ordered: computed, displayId: computed })
+  }
 
   /** Idempotent: the shell mounts once; the Execution tab may mount many times. */
   init(): void {
@@ -94,14 +101,12 @@ class PtyStore {
   }
 
   /** Insertion-ordered session list. */
-  @computed
   get ordered(): PtySessionView[] {
     return [...this.sessions.values()]
   }
 
   /** Session to display: the focused one while it exists; else the first live
    *  one; else the newest (a finished session stays inspectable). */
-  @computed
   get displayId(): string | null {
     const focused = this.activeId.get()
     if (focused !== null && this.sessions.has(focused)) return focused
