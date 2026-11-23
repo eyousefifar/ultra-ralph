@@ -1,21 +1,21 @@
 import { TABS, type TabId } from './tab-ids'
 import { cn } from '@/lib/utils'
 import { Glyph } from './rail-glyph'
+import { ExecutionLiveDot } from './execution-live-dot'
 
 interface IconRailProps {
   active: TabId
   onNavigate: (tab: TabId) => void
 }
 
-// 56px rail under the titlebar's left edge (design/themes.md + reference shots):
-// open vertical cadence (~64px pitch) starting near the top, active glyph on an
-// accent-soft tile, inactive muted.
+// 64px rail (design/ui `.rail`). Labels sit under the prototype glyphs.
+// This component does not read the run store; the live dot is its own observer.
 export function IconRail({ active, onNavigate }: IconRailProps) {
   return (
     <nav
       data-testid="icon-rail"
       aria-label="Surfaces"
-      className="flex w-14 shrink-0 flex-col items-center gap-2 border-r bg-secondary pb-4 pt-[15px]"
+      className="flex w-16 shrink-0 flex-col items-center gap-1 border-r bg-secondary py-2.5"
     >
       {TABS.map((tab) => (
         <button
@@ -26,20 +26,21 @@ export function IconRail({ active, onNavigate }: IconRailProps) {
           data-testid={`rail-${tab.id}`}
           onClick={() => onNavigate(tab.id)}
           className={cn(
-            'relative rounded-lg p-[11px] transition-colors',
+            'relative flex w-[52px] flex-col items-center gap-[3px] rounded-[10px] border px-0 pt-[7px] pb-[5px] text-[9px] transition-colors',
             active === tab.id
-              ? 'border border-border bg-accent-soft text-accent-ink'
-              : 'border border-transparent text-muted-foreground hover:text-foreground',
+              ? 'border-border bg-accent-soft text-accent-ink'
+              : 'border-transparent text-muted-foreground hover:text-foreground',
           )}
         >
           {active === tab.id && (
-            // Active item carries a flush-left accent bar (per the reference shots).
             <span
               aria-hidden
-              className="absolute -left-2 top-1/2 h-5 w-1 -translate-y-1/2 rounded-r-full bg-accent-ink"
+              className="absolute top-3 -left-1.5 h-4 w-[3px] rounded-r-full bg-accent-ink"
             />
           )}
           <Glyph id={tab.id} />
+          <span aria-hidden>{tab.label}</span>
+          {tab.id === 'execution' && <ExecutionLiveDot />}
         </button>
       ))}
     </nav>

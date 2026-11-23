@@ -1,398 +1,202 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { graphStore } from './graph-store'
-import { promptStore } from './prompt-store'
+import { bindGraphKeys } from '../components/canvas/graph-keys'
 
-// Each test gets a pristine store: the module singleton is reset through its
-// loadGraph action so tests stay independent without reaching into internals.
-function freshStore() {
+function empty(): typeof graphStore {
   graphStore.loadGraph({ nodes: [], edges: [] })
   return graphStore
 }
 
-const AGENT_NODE = {
-  kind: 'agent' as const,
-  agent: 'zcode' as const,
-  label: 'Spec',
-  inputs: [{ id: 'in', kind: 'json' as const }],
-  output: { id: 'out', kind: 'json' as const },
-}
+beforeEach(() => {
+  empty()
+})
 
-const REDUCE_NODE = {
-  kind: 'reduce' as const,
-  agent: null,
-  label: 'Merge',
-  inputs: [
-    { id: 'in-0', kind: 'json' as const },
-    { id: 'in-1', kind: 'json' as const },
-  ],
-  output: { id: 'out', kind: 'json' as const },
-}
-
-describe('graph store — node CRUD', () => {
-  it('creates agent nodes with typed ports and harness defaults', () => {
-    const store = freshStore()
-    const id = store.addNode(AGENT_NODE) as string
-    const node = store.nodes.get(id)
-    expect(node).toBeDefined()
-    expect(node?.kind).toBe('agent')
+describe('graph store agents and edges', () => {
+  it('adds an agent on the grid and ignores a legacy kind', () => {
+    const id = graphStore.addNode({ kind: 'agent', label: 'Doomed' })
+    const node = graphStore.node(id!)
     expect(node?.agent).toBe('zcode')
-    expect(node?.inputs[0].kind).toBe('json')
-    expect(node?.output.kind).toBe('json')
+    expect(node?.purpose).toBe('New agent.')
+    expect(node?.md).toMatch(/^agent-\d+\.md$/)
+    expect(node?.position).toEqual({ x: 12, y: 240 })
+    expect(graphStore.order).toEqual([id])
+    expect(graphStore.addNode({ kind: 'reduce', label: 'Join' })).toBeTruthy()
+    expect(graphStore.nodes.size).toBe(2)
   })
 
-  it('honors the 40-node contract ceiling', () => {
-    const store = freshStore()
-    for (let i = 0; i < 40; i++) store.addNode(AGENT_NODE)
-    expect(store.addNode(AGENT_NODE)).toBeNull()
-    expect(store.nodes.size).toBe(40)
+  it('caps the canvas at 40 nodes and does not push history for the refusal', () => {
+    for (let i = 0; i < 40; i++) graphStore.addNode()
+    expect(graphStore.undoCount).toBe(40)
+    expect(graphStore.addNode()).toBeNull()
+    expect(graphStore.lastError).toBe('graph holds the contract maximum of 40 nodes')
+    expect(graphStore.undoCount).toBe(40)
+    expect(graphStore.nodes.size).toBe(40)
   })
 
-  it('updates node position and label', () => {
-    const store = freshStore()
-    const id = store.addNode(AGENT_NODE) as string
-    store.moveNode(id, 120, 240)
-    store.renameNode(id, 'Spec v2')
-    const node = store.nodes.get(id)
-    expect(node?.position).toEqual({ x: 120, y: 240 })
-    expect(node?.label).toBe('Spec v2')
+  it('connects an unlabeled pair, selects a duplicate, and refuses a self-loop without history', () => {
+    const a = graphStore.addNode({ label: 'A' })!
+    const b = graphStore.addNode({ label: 'B' })!
+    const first = graphStore.connect(a, b)
+    expect(graphStore.edges.get(first!)?.source).toBe(a)
+    expect(graphStore.edges.get(first!)?.target).toBe(b)
+    const history = graphStore.undoCount
+    expect(graphStore.connect(a, b)).toBe(first)
+    expect(graphStore.edges.size).toBe(1)
+    expect(graphStore.selectedEdgeIds).toEqual([first])
+    expect(graphStore.undoCount).toBe(history)
+    expect(graphStore.connect(a, a)).toBeNull()
+    expect(graphStore.lastError).toBe('a node cannot feed itself')
+    expect(graphStore.undoCount).toBe(history)
+    expect(graphStore.connect(b, a)).not.toBe(first)
+    expect(graphStore.edges.size).toBe(2)
   })
 
-  it('removes a node and cascades its edges', () => {
-    const store = freshStore()
-    const a = store.addNode(AGENT_NODE) as string
-    const b = store.addNode(AGENT_NODE) as string
-    const edgeId = store.connect(a, b, 'data') as string
-    expect(store.edges.has(edgeId)).toBe(true)
-    store.selectEdge(edgeId)
-    store.removeNode(a)
-    expect(store.nodes.has(a)).toBe(false)
-    // cascade removal also clears a stale edge selection
-    expect(store.selectedEdgeId).toBeNull()
-    expect(store.edges.has(edgeId)).toBe(false)
-  })
-
-  it('selection tracks the last clicked node and clears on deselect', () => {
-    const store = freshStore()
-    const a = store.addNode(AGENT_NODE) as string
-    store.selectNode(a)
-    expect(store.selectedNodeId).toBe(a)
-    store.clearSelection()
-    expect(store.selectedNodeId).toBeNull()
-  })
-})
-
-describe('graph store — edges and kinds', () => {
-  it('accepts all five edge kinds between compatible nodes', () => {
-    const store = freshStore()
-    const a = store.addNode(AGENT_NODE) as string
-    const b = store.addNode(AGENT_NODE) as string
-    for (const kind of ['data', 'check', 'field-map', 'fan-in', 'branch'] as const) {
-      const source: string = kind === 'data' ? a : (store.addNode(AGENT_NODE) as string)
-      const target: string = kind === 'data' ? b : (store.addNode(AGENT_NODE) as string)
-      const id = store.connect(source, target, kind)
-      expect(id).not.toBeNull()
-      expect(store.edges.get(id as string)?.kind).toBe(kind)
+  it('caps edges at 80', () => {
+    const nodes = Array.from({ length: 40 }, () => graphStore.addNode()!)
+    let made = 0
+    for (let i = 0; i < nodes.length && made < 80; i++) {
+      for (let j = 0; j < nodes.length && made < 80; j++) {
+        if (i === j) continue
+        expect(graphStore.connect(nodes[i]!, nodes[j]!)).toBeTruthy()
+        made += 1
+      }
     }
+    const history = graphStore.undoCount
+    expect(graphStore.connect(nodes[39]!, nodes[0]!)).toBeNull()
+    expect(graphStore.lastError).toContain('80 edges')
+    expect(graphStore.edges.size).toBe(80)
+    expect(graphStore.undoCount).toBe(history)
   })
 
-  it('blocks self-loops and duplicate edges with reasons', () => {
-    const store = freshStore()
-    const a = store.addNode(AGENT_NODE) as string
-    expect(store.connect(a, a, 'data')).toBeNull()
-    expect(store.lastError).toMatch(/self/i)
-    store.addNode(AGENT_NODE)
-    const b = store.addNode(AGENT_NODE) as string
-    store.connect(a, b, 'data')
-    store.connect(a, b, 'data')
-    expect(store.lastError).toMatch(/duplicate|already/i)
+  it('deletes a group as one undo step, including edges that touched a card', () => {
+    const a = graphStore.addNode({ label: 'A' })!
+    const b = graphStore.addNode({ label: 'B' })!
+    const c = graphStore.addNode({ label: 'C' })!
+    graphStore.connect(a, b)
+    graphStore.select([a, b], [])
+    const before = graphStore.undoCount
+    graphStore.removeSelection()
+    expect(graphStore.nodes.size).toBe(1)
+    expect(graphStore.node(c)?.label).toBe('C')
+    expect(graphStore.edges.size).toBe(0)
+    expect(graphStore.undoCount).toBe(before + 1)
+    graphStore.undo()
+    expect(graphStore.nodes.size).toBe(3)
+    expect(graphStore.edges.size).toBe(1)
   })
 
-  it('blocks edges whose port kinds disagree', () => {
-    const store = freshStore()
-    const textOut: string = store.addNode({ ...AGENT_NODE, output: { id: 'out', kind: 'text' } }) as string
-    const jsonIn: string = store.addNode(AGENT_NODE) as string
-    expect(store.connect(textOut, jsonIn, 'data')).toBeNull()
-    expect(store.lastError).toMatch(/kind/i)
+  it('caps undo and redo at 80', () => {
+    const id = graphStore.addNode({ label: 'A' })!
+    for (let i = 1; i <= 81; i++) graphStore.setLabel(id, `L${i}`)
+    expect(graphStore.undoCount).toBe(80)
+    for (let i = 0; i < 80; i++) graphStore.undo()
+    expect(graphStore.node(id)?.label).toBe('L1')
+    graphStore.undo()
+    expect(graphStore.node(id)?.label).toBe('L1')
+    graphStore.redo()
+    expect(graphStore.node(id)?.label).toBe('L2')
   })
 
-  it('records the on-the-wire contract and run history placeholder per edge', () => {
-    const store = freshStore()
-    const a = store.addNode(AGENT_NODE) as string
-    const b = store.addNode(AGENT_NODE) as string
-    const id = store.connect(a, b, 'data') as string
-    const edge = store.edges.get(id)
-    expect(edge?.onTheWire).toBe('json → json')
-    expect(edge?.runStatus).toBe('idle')
-  })
-})
-
-describe('graph store — snapshot authored version (P8 review r5/r6)', () => {
-  const twoNodes = [
-    { id: 'node-v1', kind: 'agent' as const, agent: 'zcode' as const, label: 'V1', position: { x: 0, y: 0 }, inputs: [], output: { id: 'v1out', kind: 'json' as const } },
-    { id: 'node-v2', kind: 'agent' as const, agent: 'zcode' as const, label: 'V2', position: { x: 1, y: 0 }, inputs: [], output: { id: 'v2out', kind: 'json' as const } },
-  ]
-
-  it('a clean snapshot load carries the authored version forward', () => {
-    graphStore.loadGraph({ nodes: twoNodes.map((n) => ({ ...n })), edges: [] })
-    const before = graphStore.version
-    graphStore.loadGraphSnapshot({ version: 1, authoredVersion: before + 3, nodes: twoNodes.map((n) => ({ ...n })), edges: [] })
-    expect(graphStore.version).toBe(before + 3)
+  it('pastes +32,+32 twice from the in-memory clipboard, not from a later move', () => {
+    const writeText = vi.fn()
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+    const id = graphStore.addNode({ position: { x: 0, y: 0 }, label: 'Origin' })!
+    graphStore.select([id], [])
+    expect(graphStore.copy()).toBe(true)
+    expect(writeText).not.toHaveBeenCalled()
+    graphStore.paste()
+    const first = graphStore.selectedNodeIds[0]!
+    expect(graphStore.node(first)?.position).toEqual({ x: 32, y: 32 })
+    graphStore.move(first, 100, 100)
+    graphStore.paste()
+    const second = graphStore.selectedNodeIds[0]!
+    expect(graphStore.node(second)?.position).toEqual({ x: 64, y: 64 })
+    expect(graphStore.node(first)?.position).toEqual({ x: 100, y: 100 })
   })
 
-  it('a rejected snapshot (duplicate ids) never advances the version', () => {
-    graphStore.loadGraph({ nodes: twoNodes.map((n) => ({ ...n })), edges: [] })
-    const before = graphStore.version
-    graphStore.loadGraphSnapshot({
-      version: 1,
-      authoredVersion: 999,
-      nodes: [
-        { ...twoNodes[0], id: 'node-dup' },
-        { ...twoNodes[1], id: 'node-dup' },
-      ],
-      edges: [],
-    })
-    expect(graphStore.version).toBe(before)
-    expect(graphStore.lastError).toContain('duplicate')
-  })
-})
-
-describe('graph store — node model snapshot persistence', () => {
-  it('round-trips UNIQUE_MODEL_OMEGA through exportGraph and loadGraphSnapshot', () => {
-    const store = freshStore()
-    const id = store.addNode(AGENT_NODE) as string
-    store.setNodeModel(id, 'UNIQUE_MODEL_OMEGA')
-    expect(store.node(id)?.model).toBe('UNIQUE_MODEL_OMEGA')
-
-    const snap = store.exportGraph()
-    const ipcClone = JSON.parse(JSON.stringify(snap)) as {
-      nodes: Array<{ id: string; model?: string }>
-    }
-    expect(ipcClone.nodes.find((n) => n.id === id)?.model).toBe('UNIQUE_MODEL_OMEGA')
-
-    store.loadGraph({ nodes: [], edges: [] })
-    expect(store.node(id)).toBeUndefined()
-    store.loadGraphSnapshot(snap)
-    expect(store.node(id)?.model).toBe('UNIQUE_MODEL_OMEGA')
+  it('duplicate does not step the stored clipboard', () => {
+    const id = graphStore.addNode({ position: { x: 0, y: 0 }, label: 'Origin' })!
+    graphStore.select([id], [])
+    graphStore.copy()
+    graphStore.duplicate()
+    graphStore.paste()
+    const xs = graphStore.nodesList.map((node) => node.position.x).sort((a, b) => a - b)
+    expect(xs).toEqual([0, 32, 32])
   })
 
-  it('loads an old snapshot that omitted model as an empty string', () => {
-    const store = freshStore()
-    store.loadGraphSnapshot({
-      version: 1,
-      authoredVersion: 7,
-      nodes: [
-        {
-          id: 'node-old-model',
-          kind: 'agent',
-          agent: 'zcode',
-          label: 'A',
-          position: { x: 0, y: 0 },
-          inputs: [{ id: 'in', kind: 'json' }],
-          output: { id: 'out', kind: 'json' },
-        },
-      ],
-      edges: [],
-    })
-    expect(store.lastError).toBe('')
-    expect(store.node('node-old-model')?.model).toBe('')
+  it('refuses a paste that would pass 40 nodes without stepping the clipboard', () => {
+    const id = graphStore.addNode({ position: { x: 0, y: 0 } })!
+    graphStore.select([id], [])
+    graphStore.copy()
+    for (let i = 1; i < 40; i++) graphStore.addNode()
+    expect(graphStore.paste()).toBe(false)
+    expect(graphStore.nodes.size).toBe(40)
+    graphStore.undo()
+    expect(graphStore.nodes.size).toBe(39)
+    expect(graphStore.paste()).toBe(true)
+    expect(graphStore.nodesList.at(-1)?.position).toEqual({ x: 32, y: 32 })
   })
 
-  it('new agent nodes start with an empty model until set', () => {
-    const store = freshStore()
-    const id = store.addNode(AGENT_NODE) as string
-    expect(store.node(id)?.model).toBe('')
-  })
-})
-
-describe('graph store — per-node prompt ref snapshot', () => {
-  it('setNodePromptRef captures the frozen version hash and round-trips through export/load', () => {
-    promptStore.resetForTest()
-    const store = freshStore()
-    const id = store.addNode(AGENT_NODE) as string
-    store.setNodePromptRef(id, 5)
-    const frozen = promptStore.versions.find((v) => v.version === 5)
-    expect(frozen?.label).toBe('frozen')
-    expect(store.lastError).toBe('')
-    expect(store.node(id)?.promptRef).toEqual({ version: 5, hash: frozen!.hash })
-
-    const snap = store.exportGraph()
-    const ipcClone = JSON.parse(JSON.stringify(snap)) as {
-      nodes: Array<{ id: string; promptRef?: { version: number; hash: string } }>
-    }
-    expect(ipcClone.nodes.find((n) => n.id === id)?.promptRef).toEqual({ version: 5, hash: frozen!.hash })
-
-    store.loadGraph({ nodes: [], edges: [] })
-    expect(store.node(id)).toBeUndefined()
-    store.loadGraphSnapshot(snap)
-    expect(store.node(id)?.promptRef).toEqual({ version: 5, hash: frozen!.hash })
-    promptStore.resetForTest()
+  it('records a drag once, and only when coordinates changed', () => {
+    const id = graphStore.addNode({ position: { x: 1, y: 2 } })!
+    const before = graphStore.undoCount
+    graphStore.beginDrag()
+    graphStore.move(id, 1, 2)
+    graphStore.commitDrag()
+    expect(graphStore.undoCount).toBe(before)
+    graphStore.beginDrag()
+    graphStore.move(id, 9, 8)
+    graphStore.move(id, 10, 8)
+    graphStore.commitDrag()
+    expect(graphStore.undoCount).toBe(before + 1)
+    graphStore.undo()
+    expect(graphStore.node(id)?.position).toEqual({ x: 1, y: 2 })
   })
 
-  it('setNodePromptRef refuses draft, archived, and unknown versions', () => {
-    promptStore.resetForTest()
-    const store = freshStore()
-    const id = store.addNode(AGENT_NODE) as string
-    expect(store.node(id)?.promptRef).toBeUndefined()
-
-    store.setNodePromptRef(id, 7)
-    expect(store.node(id)?.promptRef).toBeUndefined()
-    expect(store.lastError).toMatch(/frozen|draft/i)
-
-    store.setNodePromptRef(id, 4)
-    expect(store.node(id)?.promptRef).toBeUndefined()
-    expect(store.lastError).toMatch(/frozen|archived/i)
-
-    store.setNodePromptRef(id, 99)
-    expect(store.node(id)?.promptRef).toBeUndefined()
-    expect(store.lastError).toMatch(/unknown|frozen/i)
-    promptStore.resetForTest()
+  it('setAgent clears the model and does not rewrite the markdown filename', () => {
+    const id = graphStore.addNode({ model: 'UNIQUE_MODEL_OMEGA' })!
+    const md = graphStore.node(id)!.md
+    graphStore.setAgent(id, 'claude')
+    expect(graphStore.node(id)?.agent).toBe('claude')
+    expect(graphStore.node(id)?.model).toBe('')
+    expect(graphStore.node(id)?.md).toBe(md)
   })
 
-  it('loads an old snapshot that omitted promptRef without inventing one', () => {
-    const store = freshStore()
-    store.loadGraphSnapshot({
-      version: 1,
-      authoredVersion: 7,
-      nodes: [
-        {
-          id: 'node-old-ref',
-          kind: 'agent',
-          agent: 'zcode',
-          label: 'A',
-          position: { x: 0, y: 0 },
-          inputs: [{ id: 'in', kind: 'json' }],
-          output: { id: 'out', kind: 'json' },
-        },
-      ],
-      edges: [],
-    })
-    expect(store.lastError).toBe('')
-    expect(store.node('node-old-ref')?.promptRef).toBeUndefined()
+  it('cut is one undo and edge-only copy does not replace the clipboard', () => {
+    const a = graphStore.addNode({ label: 'A' })!
+    const b = graphStore.addNode({ label: 'B' })!
+    const edge = graphStore.connect(a, b)!
+    graphStore.select([a], [])
+    graphStore.copy()
+    graphStore.select([], [edge])
+    expect(graphStore.copy()).toBe(false)
+    graphStore.cut()
+    expect(graphStore.edges.size).toBe(0)
+    graphStore.undo()
+    expect(graphStore.edges.size).toBe(1)
+    graphStore.select([a], [])
+    graphStore.paste()
+    expect(graphStore.nodesList.some((node) => node.label === 'A' && node.position.x === 12 + 32)).toBe(true)
   })
 })
 
-describe('graph store — field-map snapshot persistence', () => {
-  it('round-trips authored fieldMap through exportGraph and loadGraphSnapshot', () => {
-    const store = freshStore()
-    const sourceId = store.addNode(AGENT_NODE) as string
-    const targetId = store.addNode(AGENT_NODE) as string
-    const source = store.node(sourceId)!
-    const target = store.node(targetId)!
-    store.loadGraph({
-      nodes: [
-        {
-          ...source,
-          position: { ...source.position },
-          inputs: source.inputs.map((p) => ({ ...p })),
-          output: { ...source.output },
-        },
-        {
-          ...target,
-          position: { ...target.position },
-          inputs: target.inputs.map((p) => ({ ...p })),
-          output: { ...target.output },
-        },
-      ],
-      edges: [
-        {
-          id: 'edge-field-map',
-          source: sourceId,
-          sourcePort: source.output.id,
-          target: targetId,
-          targetPort: target.inputs[0].id,
-          kind: 'field-map',
-          fieldMap: { summary: 'body' },
-          onTheWire: 'json → json',
-          runStatus: 'idle',
-        },
-      ],
-    })
-
-    const snap = store.exportGraph()
-    const ipcClone = JSON.parse(JSON.stringify(snap)) as {
-      edges: Array<{ fieldMap?: Record<string, string> }>
-    }
-    expect(ipcClone.edges[0].fieldMap?.summary).toBe('body')
-
-    store.loadGraph({ nodes: [], edges: [] })
-    store.loadGraphSnapshot(snap)
-
-    const restored = [...store.edges.values()][0]
-    expect(restored.fieldMap?.summary).toBe('body')
-  })
-
-  it('loads an old snapshot that omitted fieldMap without inventing mappings', () => {
-    const store = freshStore()
-    store.loadGraphSnapshot({
-      version: 1,
-      authoredVersion: 7,
-      nodes: [
-        {
-          id: 'node-old-a',
-          kind: 'agent',
-          agent: 'zcode',
-          label: 'A',
-          position: { x: 0, y: 0 },
-          inputs: [{ id: 'in', kind: 'json' }],
-          output: { id: 'out', kind: 'json' },
-        },
-        {
-          id: 'node-old-b',
-          kind: 'agent',
-          agent: 'zcode',
-          label: 'B',
-          position: { x: 1, y: 0 },
-          inputs: [{ id: 'in', kind: 'json' }],
-          output: { id: 'out', kind: 'json' },
-        },
-      ],
-      edges: [
-        {
-          id: 'edge-old',
-          source: 'node-old-a',
-          sourcePort: 'out',
-          target: 'node-old-b',
-          targetPort: 'in',
-          kind: 'field-map',
-          onTheWire: 'json → json',
-        },
-      ],
-    })
-    expect(store.lastError).toBe('')
-    const restored = store.edge('edge-old')
-    expect(restored).toBeDefined()
-    expect(restored?.fieldMap).toBeUndefined()
-  })
-})
-
-describe('graph store — fan-in rule at reduce nodes', () => {
-  it('blocks a reduce fan-in whose input kinds disagree, with a reason', () => {
-    const store = freshStore()
-    const jsonNode = store.addNode(AGENT_NODE) as string
-    const textNode = store.addNode({ ...AGENT_NODE, output: { id: 'out', kind: 'text' } }) as string
-    const reduce = store.addNode(REDUCE_NODE) as string
-
-    expect(store.connect(jsonNode, reduce, 'fan-in')).not.toBeNull()
-    expect(store.connect(textNode, reduce, 'fan-in')).toBeNull()
-    expect(store.lastError).toMatch(/fan-in|mismatch|kind/i)
-  })
-
-  it('allows a reduce fan-in whose input kinds agree', () => {
-    const store = freshStore()
-    const n1 = store.addNode(AGENT_NODE) as string
-    const n2 = store.addNode(AGENT_NODE) as string
-    const reduce = store.addNode(REDUCE_NODE) as string
-    expect(store.connect(n1, reduce, 'fan-in')).not.toBeNull()
-    expect(store.connect(n2, reduce, 'fan-in')).not.toBeNull()
-  })
-
-  it('rejects edges into a node with no free input port beyond capacity', () => {
-    const store = freshStore()
-    const sources = Array.from({ length: 9 }, () => store.addNode(AGENT_NODE) as string)
-    const reduce = store.addNode(REDUCE_NODE) as string
-    for (let i = 0; i < 8; i++) {
-      expect(store.connect(sources[i], reduce, 'fan-in')).not.toBeNull()
-    }
-    expect(store.connect(sources[8], reduce, 'fan-in')).toBeNull()
-    expect(store.lastError).toMatch(/capacity|input/i)
+describe('graph keyboard', () => {
+  it('undoes from the window and ignores shortcuts while an input is focused', () => {
+    const unbind = bindGraphKeys()
+    const id = graphStore.addNode({ label: 'Keep' })!
+    graphStore.select([id], [])
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace' }))
+    expect(graphStore.nodes.size).toBe(0)
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', metaKey: true }))
+    expect(graphStore.node(id)?.label).toBe('Keep')
+    const input = document.createElement('input')
+    document.body.append(input)
+    input.focus()
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true }))
+    const fired = new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true })
+    input.dispatchEvent(fired)
+    expect(graphStore.nodes.size).toBe(1)
+    input.remove()
+    unbind()
   })
 })

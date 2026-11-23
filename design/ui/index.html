@@ -1,0 +1,565 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light" data-theme-choice="auto">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Ultra Ralph</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app">
+    <header class="titlebar" id="titlebar">
+      <div class="brand">
+        <span class="mark" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="6.5" cy="12" r="2.2"/><circle cx="17" cy="5.5" r="2.2"/><circle cx="17" cy="18.5" r="2.2"/><path d="M8.4 10.9l6.5-4.1M8.4 13.1l6.5 4.1"/></svg>
+        </span>
+        <span class="brand-name">Ultra Ralph</span>
+        <span class="file-name" id="file-name">content-pipeline.graph</span>
+        <button type="button" class="project-btn" id="project-btn" aria-haspopup="menu" aria-expanded="false">Select project</button>
+        <div class="menu" id="project-menu" role="menu" hidden>
+          <button type="button" role="menuitem" data-project="Select project">Select project</button>
+          <button type="button" role="menuitem" data-project="~/Codes/content-pipeline">~/Codes/content-pipeline</button>
+          <button type="button" role="menuitem" data-project="~/Codes/ultra-ralph">~/Codes/ultra-ralph</button>
+        </div>
+      </div>
+      <div class="title-tools">
+        <button type="button" class="ghost" id="palette-btn" title="Jump to a surface">
+          Search
+          <kbd>⌘K</kbd>
+        </button>
+        <div class="seg" role="group" aria-label="Theme">
+          <button type="button" data-theme-choice="light">Light</button>
+          <button type="button" data-theme-choice="dark">Dark</button>
+          <button type="button" data-theme-choice="auto" aria-pressed="true">Auto</button>
+        </div>
+        <button type="button" class="run" id="run-btn">Run</button>
+      </div>
+    </header>
+
+    <nav class="rail" aria-label="Surfaces">
+      <button type="button" data-surface="chat">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 16.2 4 19.2V7.4A2.4 2.4 0 0 1 6.4 5h11.2A2.4 2.4 0 0 1 20 7.4v6.4a2.4 2.4 0 0 1-2.4 2.4H5.5z"/></svg>
+        <span>Chat</span>
+      </button>
+      <button type="button" data-surface="graph" aria-current="true">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="6.5" cy="12" r="2.2"/><circle cx="17" cy="5.5" r="2.2"/><circle cx="17" cy="18.5" r="2.2"/><path d="M8.4 10.9l6.5-4.1M8.4 13.1l6.5 4.1"/></svg>
+        <span>Graph</span>
+      </button>
+      <button type="button" data-surface="timeline">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/><circle cx="15" cy="7" r="1.9"/><circle cx="15" cy="12" r="1.9"/><circle cx="9" cy="17" r="1.9" fill="currentColor" stroke="none"/></svg>
+        <span>Timeline</span>
+      </button>
+      <button type="button" data-surface="execution" id="rail-execution">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M7.5 9.5l3.5 2.8-3.5 2.8M12.8 15.4h4"/></svg>
+        <span>Execution</span>
+      </button>
+      <button type="button" data-surface="studio">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17l.8-3.2 7.4-7.4a1.8 1.8 0 0 1 2.6 2.6L10.2 16.2 7 17z"/><path d="M13.5 8l2.5 2.5"/></svg>
+        <span>Studio</span>
+      </button>
+      <button type="button" data-surface="memory">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><ellipse cx="12" cy="7" rx="6.5" ry="2.2"/><path d="M5.5 7v9.5c0 1.3 2.9 2.3 6.5 2.3s6.5-1 6.5-2.3V7"/><path d="M5.5 11.8c0 1.3 2.9 2.3 6.5 2.3s6.5-1 6.5-2.3"/></svg>
+        <span>Memory</span>
+      </button>
+    </nav>
+
+    <main class="stage" id="stage">
+      <!-- CHAT -->
+      <section class="surface chat" id="view-chat" data-surface-panel="chat" hidden>
+        <aside class="chat-side" aria-label="Chats">
+          <p class="chat-side-file" id="chat-file">content-pipeline.graph</p>
+          <button type="button" class="btn" id="chat-new">New chat</button>
+          <input id="chat-filter" placeholder="Filter chats" autocomplete="off" spellcheck="false" aria-label="Filter chats" />
+          <div class="chat-threads" id="chat-threads"></div>
+          <p class="meta chat-side-note">Deleting a chat keeps the graph.</p>
+        </aside>
+        <div class="chat-main">
+          <div class="chat-map" id="chat-map" aria-label="What this agent sees"></div>
+          <div class="chat-scroll" id="chat-scroll">
+            <div class="chat-column" id="chat-column" aria-live="polite"></div>
+          </div>
+          <form class="chat-compose" id="chat-form">
+            <div class="chat-box">
+              <div class="chat-pins" id="chat-pins"></div>
+              <textarea id="chat-input" rows="2" placeholder="Describe a flow, or ask about this graph" spellcheck="true"></textarea>
+              <div class="chat-menu" id="chat-menu" hidden role="menu"></div>
+              <div class="chat-box-foot">
+                <button type="button" class="chat-context" id="chat-context" aria-haspopup="menu" aria-expanded="false">Add context</button>
+                <label class="chat-harness">Harness
+                  <select id="chat-harness" aria-label="Harness">
+                    <option value="zcode">zcode</option>
+                    <option value="codex">codex</option>
+                    <option value="claude">claude</option>
+                    <option value="gemini">gemini</option>
+                    <option value="grok" selected>grok</option>
+                  </select>
+                </label>
+                <button type="submit" class="chat-send" id="chat-send" aria-label="Send">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
+                </button>
+              </div>
+            </div>
+            <p class="meta chat-footnote">Changes land on this graph. Undo puts the canvas back.</p>
+          </form>
+        </div>
+      </section>
+
+      <!-- GRAPH -->
+      <section class="surface" id="view-graph" data-surface-panel="graph">
+        <div class="graph-toolbar">
+          <button type="button" class="btn primary" id="add-agent">+ Agent</button>
+          <span class="meta">drag a dot to connect · ⌘Z undoes</span>
+          <span class="spacer"></span>
+          <span class="meta" id="graph-count">5 agents</span>
+          <span class="meta mono">v7</span>
+        </div>
+        <div class="graph-body">
+          <div class="canvas" id="canvas">
+            <div class="world-sizer" id="world-sizer">
+            <div class="world" id="world">
+              <svg class="edges" id="edges"></svg>
+              <div id="marquee" class="marquee" hidden></div>
+
+              <article class="g-node" data-id="node-source" data-agent="zcode" data-md="source.md" data-x="12" data-y="80">
+                <span class="pip" data-status="idle"></span>
+                <header><span class="g-label">Source</span><span class="g-agent">zcode</span></header>
+                <p class="g-purpose">Read the brief and name the audience.</p>
+                <footer><span class="g-file">source.md</span></footer>
+                <button type="button" class="g-connect" aria-label="Drag to connect"></button>
+              </article>
+
+              <article class="g-node" data-id="node-outline" data-agent="grok" data-md="outline.md" data-x="212" data-y="80">
+                <span class="pip" data-status="idle"></span>
+                <header><span class="g-label">Outline</span><span class="g-agent">grok</span></header>
+                <p class="g-purpose">Turn the brief into the outline the draft follows.</p>
+                <footer><span class="g-file">outline.md</span></footer>
+                <button type="button" class="g-connect" aria-label="Drag to connect"></button>
+              </article>
+
+              <article class="g-node" data-id="node-draft" data-agent="claude" data-md="draft.md" data-x="412" data-y="80">
+                <span class="pip" data-status="idle"></span>
+                <header><span class="g-label">Draft</span><span class="g-agent">claude</span></header>
+                <p class="g-purpose">Write the draft the later agents review.</p>
+                <footer><span class="g-file">draft.md</span></footer>
+                <button type="button" class="g-connect" aria-label="Drag to connect"></button>
+              </article>
+
+              <article class="g-node" data-id="node-checker" data-agent="claude" data-md="checker.md" data-x="612" data-y="80">
+                <span class="pip" data-status="idle"></span>
+                <header><span class="g-label">Checker</span><span class="g-agent">claude</span></header>
+                <p class="g-purpose">Read the draft and say whether it holds.</p>
+                <footer><span class="g-file">checker.md</span></footer>
+                <button type="button" class="g-connect" aria-label="Drag to connect"></button>
+              </article>
+
+              <article class="g-node" data-id="node-publish" data-agent="claude" data-md="publish.md" data-x="812" data-y="80">
+                <span class="pip" data-status="idle"></span>
+                <header><span class="g-label">Publish</span><span class="g-agent">claude</span></header>
+                <p class="g-purpose">Write the summary, cites as link + id.</p>
+                <footer><span class="g-file">publish.md</span></footer>
+                <button type="button" class="g-connect" aria-label="Drag to connect"></button>
+              </article>
+            </div>
+            </div>
+            <div class="canvas-empty" id="graph-empty" hidden>
+              <p class="kicker">Graph</p>
+              <h2>Empty canvas</h2>
+              <p>Add an agent. Each one is a markdown file. Drag from one agent to another and they are registered in the flow.</p>
+            </div>
+            <div class="zoom" aria-label="Zoom">
+              <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
+              <button type="button" id="zoom-out" aria-label="Zoom out">−</button>
+              <button type="button" id="zoom-fit" aria-label="Reset zoom">⌂</button>
+            </div>
+            <svg class="minimap" id="minimap" viewBox="0 0 140 72" aria-hidden="true"></svg>
+          </div>
+
+          <aside class="inspector" id="inspector" aria-label="Inspector">
+            <div id="inspector-empty">
+              <p class="kicker">Inspector</p>
+              <h2>Nothing selected</h2>
+              <p>Drag the dot on an agent onto another agent to connect them. ⌘ click adds to the selection. Shift-drag selects a group. ⌘C copies, ⌘V pastes, ⌘D duplicates, ⌘Z undoes.</p>
+            </div>
+            <div id="inspector-node" hidden>
+              <p class="kicker">Agent</p>
+              <h2 id="insp-title">Source</h2>
+              <p class="meta" id="insp-kind">zcode</p>
+              <label class="field">Harness
+                <select id="insp-agent">
+                  <option>zcode</option><option>codex</option><option>claude</option><option>gemini</option><option>grok</option>
+                </select>
+              </label>
+              <label class="field">Model
+                <select id="insp-model"></select>
+              </label>
+              <div class="field">Markdown
+                <p class="mono" id="insp-md">source.md</p>
+              </div>
+              <div class="field">Does
+                <p id="insp-purpose"></p>
+              </div>
+              <div class="field">Registered with
+                <div class="chips" id="insp-roster"></div>
+              </div>
+              <label class="field">Connect to
+                <select id="insp-wire-target"></select>
+                <button type="button" class="btn" id="insp-wire-add">Add connection</button>
+              </label>
+              <p class="meta">Delete removes this agent and its connections. ⌘Z undoes.</p>
+            </div>
+            <div id="inspector-edge" hidden>
+              <p class="kicker">Flow</p>
+              <h2 id="edge-title">In the flow</h2>
+              <p class="meta" id="edge-ends"></p>
+              <p id="edge-note">Both agents are registered with this flow. Who places the call is not decided yet.</p>
+              <button type="button" class="btn" id="edge-remove">Remove connection</button>
+              <p class="meta">Delete removes this connection. ⌘Z undoes.</p>
+            </div>
+            <div id="inspector-multi" hidden>
+              <p class="kicker">Selection</p>
+              <h2 id="multi-count">2 agents</h2>
+              <p>Delete removes the selection. ⌘C copies the agents, ⌘Z undoes.</p>
+            </div>
+          </aside>
+        </div>
+
+        <div class="sheet-root" id="review" hidden>
+          <div class="sheet-dim" data-close-review></div>
+          <div class="sheet" role="dialog" aria-label="Run review">
+            <header class="sheet-head">
+              <div>
+                <h2 id="review-title">Run review</h2>
+                <p class="meta">The run starts only after this review.</p>
+              </div>
+              <div class="seg" role="group" aria-label="Transport">
+                <button type="button" id="transport-mock" aria-pressed="true">Mock</button>
+                <button type="button" id="transport-live" aria-pressed="false">Live</button>
+              </div>
+            </header>
+            <div class="sheet-grid">
+              <section class="card">
+                <h3>Agents</h3>
+                <div id="review-agents"></div>
+              </section>
+              <div class="stack">
+                <section class="card">
+                  <h3 id="review-mode">Mock</h3>
+                  <p id="review-mode-copy">This plays the fixture.</p>
+                </section>
+                <section class="card">
+                  <h3>Limits</h3>
+                  <p>retry ≤ 2 per agent</p>
+                  <p>isolated copy of the selected project. The original is not mutated.</p>
+                  <p>A live harness finishes when the operator quits it.</p>
+                </section>
+                <section class="card">
+                  <h3>Flow</h3>
+                  <p>Each agent is a markdown file compiled in Studio. Connecting the graph registers every agent with the flow.</p>
+                  <p class="meta">Who places a call — the agent, or an orchestrator — is not decided yet.</p>
+                  <label class="check" id="review-approve-label">
+                    <input type="checkbox" id="review-approve" />
+                    review complete — start this run
+                  </label>
+                </section>
+              </div>
+            </div>
+            <footer class="sheet-foot">
+              <button type="button" class="btn" id="review-cancel">Cancel</button>
+              <button type="button" class="btn primary" id="review-confirm" disabled>Run 5 agents</button>
+              <span class="meta" id="review-hint">approve the reviewed run to enable Run</span>
+              <span class="spacer"></span>
+              <span class="meta">esc to cancel</span>
+            </footer>
+          </div>
+        </div>
+      </section>
+
+      <!-- TIMELINE -->
+      <section class="surface" id="view-timeline" data-surface-panel="timeline" hidden>
+        <header class="bar">
+          <span class="kicker">Run</span>
+          <span class="meta" id="tl-headline">Finished</span>
+          <div class="chips" id="tl-chips"></div>
+          <span class="spacer"></span>
+          <span class="meta" id="tl-count">0 agents</span>
+        </header>
+        <p class="empty-copy" id="tl-empty" hidden>No run yet. Press Run to review the agents, then confirm.</p>
+        <div class="handoff" id="handoff">
+          <div id="tl-list" class="handoff-list"></div>
+          <article class="handoff-detail" id="tl-detail">
+            <h2 id="tl-detail-title"></h2>
+            <p class="meta" id="tl-detail-meta"></p>
+            <p id="tl-detail-sentence"></p>
+            <pre id="tl-detail-body"></pre>
+          </article>
+        </div>
+        <footer class="bar replay">
+          <label>Replay from
+            <select id="replay-from"></select>
+          </label>
+          <button type="button" class="btn" id="replay-go">Replay</button>
+          <span class="unavail">unavailable in live runs</span>
+          <p class="meta" id="replay-note">Mock fixture only. A live run has no checkpoint to restart from.</p>
+        </footer>
+      </section>
+
+      <!-- EXECUTION -->
+      <section class="surface" id="view-execution" data-surface-panel="execution" hidden>
+        <div class="empty-stage" id="exec-empty">
+          <p class="kicker">Execution</p>
+          <h2>No harness running</h2>
+          <p>Start a live run to watch each agent node work in its own terminal. This prototype shows a transcript, not a real PTY.</p>
+        </div>
+        <div class="exec" id="exec-live" hidden>
+          <div class="session-tabs" id="session-tabs"></div>
+          <pre class="term" id="term"></pre>
+          <form class="term-input" id="term-form">
+            <span aria-hidden="true">›</span>
+            <input id="term-line" autocomplete="off" placeholder="Answer the harness" />
+          </form>
+          <p class="meta term-note" id="term-note"></p>
+        </div>
+      </section>
+
+      <!-- STUDIO -->
+      <section class="surface" id="view-studio" data-surface-panel="studio" hidden>
+        <div class="editor-col">
+          <header class="bar slim">
+            <span class="fmt">B</span><span class="fmt"><i>I</i></span><span class="fmt mono">`</span>
+            <span class="meta" id="editor-file">agent.md</span>
+            <span class="spacer"></span>
+            <button type="button" class="btn" id="files-open">Files</button>
+            <span class="meta" id="editor-stat">agent.md · v7 · 18 lines · hash 472b0a8</span>
+          </header>
+          <div class="agent-links" id="agent-links"></div>
+          <div class="editor-body">
+            <textarea id="editor" spellcheck="false">---
+agent: content-summarizer
+model: gpt-5.2-codex
+tools: [fs:read, web:off]
+---
+
+# Content summarizer
+
+Adapted from skills/frontend-design.md. Dropped the visual-design procedure.
+
+## Procedure
+
+1. Read the brief and extract the audience.
+2. Render the outline from the pinned style block.
+3. On failure, retry the render.
+4. Emit the summary with cite format: link + id.
+
+```output
+{ "summary": "string", "cites": ["url"] }
+```
+</textarea>
+          </div>
+          <footer class="bar slim versions-bar">
+            <span class="pill yellow" id="version-pill">v7 · draft</span>
+            <button type="button" class="btn" id="history-btn">History</button>
+            <span class="spacer"></span>
+            <span class="mono meta" id="meter-label">0 tok</span>
+            <button type="button" class="btn" id="compile-btn">Compile</button>
+            <button type="button" class="btn primary" id="publish-btn">Publish → v8</button>
+          </footer>
+          <div class="versions" id="versions">
+            <h3>Versions</h3>
+            <ul id="version-list">
+              <li><button type="button" data-version="4"><i class="dot archived"></i> v4 · archived</button></li>
+              <li><button type="button" data-version="5"><i class="dot frozen"></i> v5 · frozen</button><span class="meta">restore</span></li>
+              <li><button type="button" data-version="6"><i class="dot frozen"></i> v6 · frozen</button><span class="meta">restore</span></li>
+              <li><button type="button" data-version="7" aria-pressed="true"><i class="dot draft"></i> v7 · draft</button></li>
+            </ul>
+            <p class="meta">published versions are immutable hashes; restore copies into a new draft</p>
+          </div>
+        </div>
+        <aside class="harness-col">
+          <label class="harness-pick">Harness
+            <select id="studio-harness">
+              <option value="zcode">zcode</option>
+              <option value="codex">codex</option>
+              <option value="claude">claude</option>
+              <option value="gemini">gemini</option>
+              <option value="grok">grok</option>
+            </select>
+          </label>
+          <p class="meta" id="harness-sees">Editing agent.md.</p>
+          <p class="meta" id="harness-memory">Memory in view.</p>
+          <button type="button" class="link" id="edit-agent">Edit agent.md</button>
+          <div id="harness-log" class="harness-log"></div>
+          <form id="harness-form" class="harness-form">
+            <input id="harness-line" placeholder="Edit agent.md…" />
+            <button type="submit" class="btn primary">Send</button>
+          </form>
+          <p class="meta">Local transcript. The harness writes the file it is editing. A live run is watched in Execution.</p>
+        </aside>
+
+        <div class="sheet-root" id="files-panel" hidden>
+          <div class="sheet-dim" data-close-files></div>
+          <div class="sheet files-sheet" role="dialog" aria-label="Files">
+            <header class="sheet-head">
+              <div>
+                <p class="kicker">Project files</p>
+                <h2 id="files-title">Files</h2>
+              </div>
+              <button type="button" class="btn" data-close-files>Close</button>
+            </header>
+            <div class="files-body">
+              <div id="files-list" class="files-list"></div>
+              <div class="files-read">
+                <pre id="files-text"></pre>
+                <div class="row gap">
+                  <button type="button" class="btn primary" id="files-add">Add to agent</button>
+                  <button type="button" class="btn" id="files-edit">Edit with harness</button>
+                </div>
+              </div>
+            </div>
+            <form id="add-skill-form" class="sheet-foot">
+              <input name="name" placeholder="path, such as skills/voice.md" required />
+              <button type="submit" class="btn">Add file to the project</button>
+            </form>
+          </div>
+        </div>
+
+        <div class="sheet-root" id="file-window" hidden>
+          <div class="sheet-dim" data-close-window></div>
+          <div class="sheet file-window" role="dialog" aria-label="File">
+            <header class="sheet-head">
+              <h2 id="window-path">File</h2>
+              <button type="button" class="btn" data-close-window>Close</button>
+            </header>
+            <pre id="window-text"></pre>
+            <footer class="sheet-foot">
+              <button type="button" class="btn primary" id="window-edit">Edit with harness</button>
+              <span class="meta" id="window-note"></span>
+            </footer>
+          </div>
+        </div>
+      </section>
+
+      <!-- MEMORY -->
+      <section class="surface memory" id="view-memory" data-surface-panel="memory" hidden>
+        <header class="bar">
+          <strong>Memory</strong>
+          <span class="meta" id="memory-status">Not connected</span>
+          <span class="spacer"></span>
+          <button type="button" class="btn" id="memory-disconnect" hidden>Disconnect</button>
+        </header>
+        <div id="memory-setup" class="memory-setup">
+          <p>Memory is part of this app. It needs an embedding model and a language model. Each one can be local or remote. Connect both, and the facts, the memories, and the links between them are here.</p>
+          <div class="memory-providers">
+            <section class="card">
+              <h3>Embeddings</h3>
+              <div class="seg" role="group" aria-label="Embedding location">
+                <button type="button" data-embed="local" aria-pressed="true">Local</button>
+                <button type="button" data-embed="remote">Remote</button>
+              </div>
+              <label>Endpoint <input id="embed-endpoint" value="http://127.0.0.1:8081/v1" spellcheck="false" /></label>
+              <label>Model <input id="embed-model" value="qwen3-embedding-0.6b-q8_0" spellcheck="false" /></label>
+              <p class="meta" id="embed-note"></p>
+            </section>
+            <section class="card">
+              <h3>Language model</h3>
+              <div class="seg" role="group" aria-label="Language model location">
+                <button type="button" data-llm="local" aria-pressed="true">Local</button>
+                <button type="button" data-llm="remote">Remote</button>
+              </div>
+              <label>Endpoint <input id="llm-endpoint" value="http://127.0.0.1:8080/v1" spellcheck="false" /></label>
+              <label>Model <input id="llm-model" value="qwen3.8-9b-distill-q4km" spellcheck="false" /></label>
+              <p class="meta" id="llm-note"></p>
+            </section>
+          </div>
+          <div class="row gap">
+            <button type="button" class="btn primary" id="memory-connect">Connect</button>
+            <span class="meta" id="memory-error" hidden>Both models need an endpoint and a model.</span>
+          </div>
+        </div>
+        <div id="memory-live" class="memory-live" hidden>
+          <section class="mem-col">
+            <header class="mem-col-head">
+              <h3>Facts</h3>
+              <span class="meta" id="fact-count"></span>
+            </header>
+            <input id="fact-search" placeholder="Search facts" spellcheck="false" />
+            <div class="vlist" id="fact-scroll">
+              <div class="vlist-spacer" id="fact-spacer"><div class="vlist-window" id="fact-window"></div></div>
+            </div>
+          </section>
+          <section class="mem-col">
+            <header class="mem-col-head">
+              <h3>Memories</h3>
+              <span class="meta" id="memory-count"></span>
+            </header>
+            <input id="memory-search" placeholder="Search memories" spellcheck="false" />
+            <div class="vlist" id="memory-scroll">
+              <div class="vlist-spacer" id="memory-spacer"><div class="vlist-window" id="memory-window"></div></div>
+            </div>
+          </section>
+          <section class="mem-graph-col">
+            <header class="mem-col-head">
+              <h3>Connections</h3>
+              <span class="meta" id="mem-graph-note"></span>
+            </header>
+            <div class="canvas mem-canvas" id="mem-canvas">
+              <div class="world-sizer" id="mem-sizer">
+                <div class="world" id="mem-world">
+                  <svg class="edges" id="mem-edges"></svg>
+                  <div id="mem-nodes"></div>
+                </div>
+              </div>
+              <div class="zoom" aria-label="Zoom">
+                <button type="button" id="mem-zoom-in" aria-label="Zoom in">+</button>
+                <button type="button" id="mem-zoom-out" aria-label="Zoom out">−</button>
+                <button type="button" id="mem-zoom-fit" aria-label="Fit graph">⌂</button>
+              </div>
+            </div>
+          </section>
+        </div>
+      </section>
+
+    </main>
+
+    <div class="proto" aria-label="Prototype states">
+      <span>Prototype</span>
+      <button type="button" data-phase="idle">Idle</button>
+      <button type="button" data-phase="review">Review</button>
+      <button type="button" data-phase="running">Running</button>
+      <button type="button" data-phase="checker-failed">Checker failed</button>
+      <button type="button" data-phase="cancelled">Cancelled</button>
+      <button type="button" data-phase="finished" aria-pressed="true">Finished</button>
+      <button type="button" id="proto-empty">Empty canvas</button>
+    </div>
+  </div>
+
+  <div class="palette" id="palette" hidden>
+    <div class="palette-dim" data-close-palette></div>
+    <div class="palette-box" role="dialog" aria-label="Command palette">
+      <input id="palette-input" placeholder="Jump to a surface…" />
+      <ul id="palette-list">
+        <li><button type="button" data-go="chat">Chat</button></li>
+        <li><button type="button" data-go="graph">Graph</button></li>
+        <li><button type="button" data-go="timeline">Timeline</button></li>
+        <li><button type="button" data-go="execution">Execution</button></li>
+        <li><button type="button" data-go="studio">Studio</button></li>
+        <li><button type="button" data-go="memory">Memory</button></li>
+        <li><button type="button" data-go="review">Open run review</button></li>
+      </ul>
+    </div>
+  </div>
+
+  <template id="tpl-node">
+    <article class="g-node">
+      <span class="pip" data-status="idle"></span>
+      <header><span class="g-label"></span><span class="g-agent"></span></header>
+      <p class="g-purpose"></p>
+      <footer><span class="g-file"></span></footer>
+      <button type="button" class="g-connect" aria-label="Drag to connect"></button>
+    </article>
+  </template>
+
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+  <script src="chat.js"></script>
+</body>
+</html>

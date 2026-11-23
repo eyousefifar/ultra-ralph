@@ -10,37 +10,68 @@ import {
 import { runStore } from '@/stores/run-store'
 import { TABS, type TabId } from './tab-ids'
 
+const openNow = { current: false }
+let setOpenExternal: ((open: boolean) => void) | null = null
+
+function substringFilter(value: string, search: string): number {
+  const needle = search.trim().toLowerCase()
+  if (needle === '') return 1
+  return value.toLowerCase().includes(needle) ? 1 : 0
+}
+
+/** Capture-phase so this stays ahead of the review sheet and the project menu. */
+function onPaletteKey(event: KeyboardEvent): void {
+  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+    event.preventDefault()
+    event.stopPropagation()
+    setOpenExternal?.(!openNow.current)
+    return
+  }
+  if (event.key === 'Escape' && openNow.current) {
+    event.preventDefault()
+    event.stopImmediatePropagation()
+    setOpenExternal?.(false)
+  }
+}
+
+function onPaletteOpenRequest(): void {
+  setOpenExternal?.(true)
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('keydown', onPaletteKey, true)
+  window.addEventListener('ultra-open-palette', onPaletteOpenRequest)
+}
+
 export interface CommandPaletteProps {
   onNavigate: (tab: TabId) => void
 }
 
-/** Command palette (cmdk): Meta/Ctrl+K jumps to a surface or starts a run. */
+/** Command palette (cmdk). State stays here so opening it does not re-render the surface. */
 export function CommandPalette({ onNavigate }: CommandPaletteProps) {
   const [open, setOpen] = useState(false)
+  openNow.current = open
 
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
-        event.preventDefault()
-        setOpen((value) => !value)
-      }
+    setOpenExternal = setOpen
+    return () => {
+      if (setOpenExternal === setOpen) setOpenExternal = null
+      openNow.current = false
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
   }, [])
 
-  const go = (tab: TabId) => {
+  const go = (tab: TabId): void => {
     onNavigate(tab)
     setOpen(false)
   }
 
   return (
-    <CommandDialog open={open} onOpenChange={setOpen}>
+    <CommandDialog open={open} onOpenChange={setOpen} showCloseButton={false} filter={substringFilter}>
       <div data-testid="command-palette">
-        <CommandInput data-testid="command-palette-input" placeholder="Go to a surface or run…" />
+        <CommandInput data-testid="command-palette-input" placeholder="Jump to a surface…" />
         <CommandList>
           <CommandEmpty>No matching command.</CommandEmpty>
-          <CommandGroup heading="Navigate">
+          <CommandGroup>
             {TABS.map((tab) => (
               <CommandItem
                 key={tab.id}
@@ -51,17 +82,16 @@ export function CommandPalette({ onNavigate }: CommandPaletteProps) {
                 {tab.label}
               </CommandItem>
             ))}
-          </CommandGroup>
-          <CommandGroup heading="Run">
             <CommandItem
-              data-testid="palette-run"
-              value="Run"
+              data-testid="palette-review"
+              value="Open run review"
               onSelect={() => {
                 setOpen(false)
+                onNavigate('graph')
                 runStore.start()
               }}
             >
-              Run ▶
+              Open run review
             </CommandItem>
           </CommandGroup>
         </CommandList>

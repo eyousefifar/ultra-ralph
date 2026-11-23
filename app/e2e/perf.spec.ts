@@ -42,7 +42,7 @@ test('40-node canvas keeps p95 frame time under 33ms while panning', async ({ wi
     ).__ultraTest
     void store
   })
-  await win.getByTestId('tab-graph').click()
+  await win.getByTestId('rail-graph').click()
   // add 40 nodes through the toolbar (the graph contract maximum)
   for (let i = 0; i < 40; i++) {
     await win.getByTestId('add-agent').click()

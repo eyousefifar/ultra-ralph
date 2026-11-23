@@ -1,175 +1,100 @@
 import { observer } from 'mobx-react-lite'
-import { useLayoutEffect, useRef, useState } from 'react'
 import { runStore } from '@/stores/run-store'
-import { MAX_GATE_ATTEMPTS } from '@shared/contracts/run'
-import { StatusChips } from './status-chips'
-import { replayEligibleNodes } from './replay-eligibility'
-import { LogTable } from './log-table'
+import { statusWord } from '@/stores/run-rows'
 
-// P5 Run Timeline: status chips per node + virtualized log lines (TanStack Virtual)
-// + the eval-gate verdict and the replay control. The full event stream lives in
-// the store; only the visible window renders. While the reader is parked at the
-// tail, new lines keep the tail in view.
+// One row per agent. Not an event table. Replay is mock only.
 export const TimelineView = observer(function TimelineView() {
-  const followTail = useRef(true)
-  const [replayFrom, setReplayFrom] = useState('')
-  const logLines = runStore.logLines
-  // Derived per render — nodeStatus/attempts are mutated in place, so a useMemo
-  // here would freeze the chips at their first snapshot (P4 review).
-  const chips = Object.entries(runStore.nodeStatus).map(([nodeId, status]) => ({
-    nodeId,
-    status,
-    attempt: runStore.attempts[nodeId] ?? 1,
-  }))
-  const gate = runStore.gate
-  const currentRunId = runStore.currentRunId
-  // a gate-blocked node — and anything between it and its checker — is not a
-  // legal replay target (the engine refuses both: they would bypass the gate)
-  const certified = runStore.canReplay
-  const replayable = replayEligibleNodes(
-    Object.keys(runStore.nodeStatus),
-    Object.values(runStore.gateVerdicts),
-    certified,
-  )
-  const gateFailedTerminal = runStore.settledStatus === 'failed'
-  const gateLabel = gate
-    ? gate.passed
-      ? `gate ${gate.score}/${gate.threshold} ✓`
-      : gateFailedTerminal
-        ? `gate ${gate.score}/${gate.threshold} ✗ · ${gate.blocks} blocked`
-        : runStore.settledStatus === 'cancelled'
-          ? `gate ${gate.score}/${gate.threshold} · run cancelled`
-          : `gate ${gate.score}/${gate.threshold} ✗ · retry ${gate.attempt}/${MAX_GATE_ATTEMPTS}`
-    : null
-
-  // Tail-follow re-anchors on streaming, on settlement (the replay footer changes
-  // the viewport), and on a freshly adopted run (P5 review).
-  const lastRunRef = useRef(currentRunId)
-  useLayoutEffect(() => {
-    if (lastRunRef.current !== currentRunId) {
-      lastRunRef.current = currentRunId
-      followTail.current = true
-    }
-  }, [logLines.length, runStore.finished, currentRunId])
+  const rows = runStore.rows
+  const focus = rows.find((row) => row.id === runStore.focusId) ?? rows[0]
+  const live = runStore.transport === 'live'
+  const replayName = rows.find((row) => row.id === runStore.replayFrom)?.label
+  const showReplay = rows.length > 0 && runStore.phase !== 'review'
 
   return (
-    <div className="flex h-full flex-col">
-      <div className="flex items-center gap-3 border-b px-3 py-2">
-        <span className="text-[11px] uppercase tracking-[0.06em] text-muted-foreground">Run log</span>
-        <StatusChips statuses={chips} />
-        {runStore.settledStatus === 'cancelled' && runStore.errorMessage === '' && (
-          <span data-testid="run-cancelled" className="text-[12px] text-status-orange">
-            Cancelled
+    <div className="flex h-full min-h-0 flex-col gap-3 p-4">
+      <div className="flex items-baseline justify-between gap-3">
+        <h2 className="text-[15px] font-semibold">Timeline</h2>
+        {rows.length > 0 && (
+          <span data-testid="tl-count" className="text-[12px] text-muted-foreground">
+            {`${rows.length} ${rows.length === 1 ? 'agent' : 'agents'}`}
           </span>
         )}
-        {runStore.errorMessage !== '' && (
-          <span data-testid="run-error" className="text-[12px] text-status-red">
-            {runStore.errorMessage}
-          </span>
-        )}
-        {gateLabel && (
-          <span
-            data-testid="gate-chip"
-            data-passed={gate?.passed ? 'true' : 'false'}
-            className={`rounded-full border px-2 py-0.5 text-[10px] uppercase tracking-wide ${
-              gate?.passed
-                ? 'border-status-green text-status-green'
-                : gateFailedTerminal
-                  ? 'border-status-red text-status-red'
-                  : 'border-status-orange text-status-orange'
-            }`}
-          >
-            {gateLabel}
-          </span>
-        )}
-        {/* Agent-bus consults (docs/platform/agent-bus.md): one chip per consult,
-            nested under its caller — the consultee PTY itself lives in Execution. */}
-        {Object.entries(runStore.consults).map(([consultId, consult]) => (
-          <span
-            key={consultId}
-            data-testid={`consult-chip-${consultId}`}
-            data-status={consult.status}
-            className={`rounded-full border px-2 py-0.5 font-mono text-[10px] ${
-              consult.status === 'ok'
-                ? 'border-status-green text-status-green'
-                : consult.status === 'running'
-                  ? 'border-status-orange text-status-orange'
-                  : 'border-status-red text-status-red'
-            }`}
-          >
-            ↳ {consult.nodeId}→{consult.agent} · {consult.status}
-          </span>
-        ))}
-        <span className="ml-auto font-mono text-[11px] text-muted-foreground">
-          {logLines.length} lines · dropped {runStore.dropped}
-        </span>
       </div>
-      {runStore.history.length > 0 && (
-        <div data-testid="run-history" className="flex flex-wrap gap-1 border-b px-3 py-1.5 text-[11px]">
-          {runStore.history.map((r) => (
-            <span
-              key={r.runId}
-              data-testid={`run-history-${r.runId}`}
-              className="rounded-full border px-2 py-0.5 font-mono text-muted-foreground"
-            >
-              {r.runId} · {r.status} · {r.totalTokens.toLocaleString('en-US')} tok
-            </span>
-          ))}
-        </div>
-      )}
-      {logLines.length === 0 ? (
-        <div className="flex flex-1 items-center justify-center">
-          <p className="text-[13px] text-muted-foreground">
-            No log lines yet — press Run ▶ to stream the mock graph.
-          </p>
-        </div>
+
+      {rows.length === 0 ? (
+        <p data-testid="tl-empty" className="text-[13px] text-muted-foreground">
+          {runStore.reviewOpen ? 'Waiting for review.' : 'No run yet. Press Run…'}
+        </p>
       ) : (
-        <LogTable lines={logLines} followTailRef={followTail} />
-      )}
-      {runStore.finished && !runStore.running && (
-        <div className="flex items-center gap-2 border-t px-3 py-2">
-          {runStore.canPublish === false && (
-            <span data-testid="publish-blocked" className="text-[12px] text-status-red">
-              Publish blocked
-            </span>
+        <div className="flex min-h-0 flex-1 gap-4">
+          <div data-testid="timeline-rows" className="flex min-w-0 flex-1 flex-col gap-1 overflow-auto">
+            {rows.map((row) => (
+              <button
+                key={row.id}
+                type="button"
+                data-testid={`handoff-row-${row.id}`}
+                onClick={() => runStore.setFocus(row.id)}
+                className={`rounded-lg border px-3 py-2 text-left ${row.id === focus?.id ? 'border-accent-ink' : 'border-border'}`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="truncate text-[13px] font-medium">{row.label}</span>
+                  <span data-testid={`chip-${row.id}`} data-status={row.status} className="text-[11px] uppercase">
+                    {statusWord(row.status)}
+                  </span>
+                </div>
+                <div className="truncate text-[11px] text-muted-foreground">{`${row.md} · ${row.agent}`}</div>
+                <div className="truncate text-[12px]">{row.sentence}</div>
+              </button>
+            ))}
+          </div>
+          {focus && (
+            <div className="w-[min(360px,40%)] overflow-auto rounded-lg border p-3">
+              <p data-testid="tl-detail-sentence" className="text-[13px] font-medium">
+                {focus.sentence}
+              </p>
+              <pre data-testid="tl-detail-body" className="mt-2 whitespace-pre-wrap text-[12px] text-muted-foreground">
+                {focus.body}
+              </pre>
+            </div>
           )}
+        </div>
+      )}
+
+      {showReplay && (
+        <div className="flex flex-wrap items-center gap-2 border-t pt-3">
+          <label className="text-[12px]" htmlFor="replay-from">
+            Replay
+          </label>
+          <select
+            id="replay-from"
+            data-testid="replay-from"
+            disabled={live}
+            className="rounded border bg-background px-2 py-1 text-[12px]"
+            value={runStore.replayFrom ?? focus?.id ?? ''}
+            onChange={(event) => runStore.setFocus(event.target.value)}
+          >
+            {rows.map((row) => (
+              <option key={row.id} value={row.id}>
+                {row.label}
+              </option>
+            ))}
+          </select>
           <button
             type="button"
-            data-testid="apply-workspace"
-            disabled={!runStore.retainedWorkspace}
-            onClick={() => runStore.applyWorkspace()}
-            className="rounded-md border px-2 py-1 text-[12px] disabled:opacity-50"
+            data-testid="replay-go"
+            disabled={live}
+            className="rounded-full border px-3 py-1 text-[12px] disabled:opacity-40"
+            onClick={() => runStore.replay((document.getElementById('replay-from') as HTMLSelectElement | null)?.value ?? focus?.id ?? '')}
           >
-            Apply
+            Replay
           </button>
-          <span className="text-[11px] text-muted-foreground">retained diff · apply is explicit</span>
-          {certified && (
-            <>
-              <span className="text-[11px] uppercase tracking-[0.06em] text-muted-foreground">Replay from</span>
-              <select
-                data-testid="replay-select"
-                value={replayFrom}
-                onChange={(e) => setReplayFrom(e.target.value)}
-                className="rounded-md border bg-transparent px-2 py-1 text-[12px]"
-              >
-                <option value="">pick a node…</option>
-                {replayable.map((nodeId) => (
-                  <option key={nodeId} value={nodeId}>
-                    {nodeId}
-                  </option>
-                ))}
-              </select>
-              <button
-                data-testid="replay-button"
-                disabled={!replayFrom}
-                onClick={() => replayFrom && runStore.replay(replayFrom)}
-                className="rounded-md border px-2 py-1 text-[12px] disabled:opacity-50"
-              >
-                Replay ▸
-              </button>
-              <span className="text-[11px] text-muted-foreground">upstream nodes reuse their checkpoint</span>
-            </>
-          )}
+          <p data-testid="replay-note" className="text-[12px] text-muted-foreground">
+            {live
+              ? 'A live run has no checkpoint to restart from.'
+              : replayName
+                ? `Replaying from ${replayName}. Agents after ${replayName} have not started.`
+                : 'Mock fixture only. A live run has no checkpoint to restart from.'}
+          </p>
         </div>
       )}
     </div>

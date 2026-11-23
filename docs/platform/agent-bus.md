@@ -1,5 +1,7 @@
 # Agent Bus — MCP-based agent interconnection (Phase E)
 
+> Superseded for the product. Who places a call between agents is not decided. Do not implement this bus from the signed-off UI. The run schedule is `docs/implementation/04-runs.md`.
+
 > Research and decisions for connecting agents to each other. Replaces the
 > one-way structured-output drop (`ultra-output.md`) with an MCP tool channel
 > the run-host brokers, and gives every agent three tools: report its result

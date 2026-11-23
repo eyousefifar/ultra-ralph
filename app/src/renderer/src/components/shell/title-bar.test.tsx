@@ -9,7 +9,7 @@ function renderBar() {
   const onNavigate = vi.fn()
   render(
     <ThemeProvider>
-      <TitleBar active="graph" onNavigate={onNavigate} />
+      <TitleBar onNavigate={onNavigate} />
     </ThemeProvider>,
   )
   return { onNavigate }
@@ -18,6 +18,7 @@ function renderBar() {
 afterEach(() => {
   runStore.clearPersistenceError()
   projectStore.setPath(null)
+  projectStore.resetCatalog()
   runStore.setLiveAvailability(false)
   runInAction(() => {
     runStore.errorMessage = ''
@@ -25,38 +26,11 @@ afterEach(() => {
     runStore.finished = false
     runStore.settledStatus = null
     runStore.updateNotice = false
+    runStore.reviewOpen = false
   })
 })
 
-test('shows the five surfaces as tabs with the active one selected', () => {
-  renderBar()
-  for (const id of ['graph', 'timeline', 'forge', 'studio', 'memory']) {
-    expect(screen.getByTestId(`tab-${id}`)).toHaveTextContent(
-      id.charAt(0).toUpperCase() + id.slice(1),
-    )
-  }
-  expect(screen.getByTestId('tab-graph')).toHaveAttribute('aria-selected', 'true')
-  expect(screen.getByTestId('tab-timeline')).toHaveAttribute('aria-selected', 'false')
-})
-
-test('shows the placeholder token readout and a disabled Run button', () => {
-  renderBar()
-  expect(screen.getByTestId('readout')).toHaveTextContent('0 tok · $0.00')
-  expect(screen.getByTestId('run-button')).toBeDisabled()
-})
-
-test('navigates when a tab is clicked', () => {
-  const { onNavigate } = renderBar()
-  fireEvent.click(screen.getByTestId('tab-memory'))
-  expect(onNavigate).toHaveBeenCalledWith('memory')
-})
-
-test('the window title is announced for assistive tech', () => {
-  renderBar()
-  expect(screen.getByTestId('titlebar')).toHaveAccessibleName('Ultra Ralph')
-})
-
-test('the Run control becomes Cancel while a run is in flight', () => {
+function installUltra(select: () => Promise<string | null> = async () => null) {
   window.ultra = {
     flags: { mock: true, test: true, mockScript: null, live: false },
     appearance: { sync: () => false, subscribe: () => () => {} },
@@ -65,11 +39,86 @@ test('the Run control becomes Cancel while a run is in flight', () => {
     library: { importFromDir: async () => ({ files: [], rejected: [] }) },
     state: { load: async () => null, save: () => {} },
     config: { liveConfig: async () => ({ available: false }) },
+    project: { select },
+    graph: { list: async () => [], open: async () => null },
   }
+}
+
+test('has no title-bar tabs and no token readout', () => {
+  renderBar()
+  expect(screen.queryByRole('tablist')).not.toBeInTheDocument()
+  expect(screen.queryByTestId('readout')).not.toBeInTheDocument()
+  expect(screen.queryByTestId('readout-tokens')).not.toBeInTheDocument()
+  expect(screen.queryByTestId('readout-cost')).not.toBeInTheDocument()
+  expect(screen.getByTestId('titlebar-filename')).toHaveTextContent('No graph')
+  expect(screen.getByTestId('search-button')).toHaveTextContent('Search')
+  expect(screen.getByTestId('run-button')).toBeDisabled()
+  expect(screen.getByTestId('run-button')).toHaveTextContent('Run')
+})
+
+test('Search asks the palette to open', () => {
+  renderBar()
+  const opened = vi.fn()
+  window.addEventListener('ultra-open-palette', opened)
+  fireEvent.click(screen.getByTestId('search-button'))
+  expect(opened).toHaveBeenCalledTimes(1)
+  window.removeEventListener('ultra-open-palette', opened)
+})
+
+test('the filename is the basename main stored, not a hardcoded fixture', () => {
+  projectStore.setPath('/tmp/content-pipeline')
+  projectStore.setGraphFile('content-pipeline.graph')
+  renderBar()
+  expect(screen.getByTestId('titlebar-filename')).toHaveTextContent('content-pipeline.graph')
+})
+
+test('the window title is announced for assistive tech', () => {
+  renderBar()
+  expect(screen.getByTestId('titlebar')).toHaveAccessibleName('Ultra Ralph')
+})
+
+test('the Run control reads Stop and cancels while a run is in flight', () => {
+  const cancel = vi.fn()
+  installUltra()
+  window.ultra!.run.cancel = cancel
   runStore.handleEvent({ runId: 'run-bar', seq: 1, at: 1725300000000, type: 'run-started' })
   renderBar()
-  expect(screen.getByTestId('cancel-run')).toHaveTextContent('Cancel')
-  expect(screen.queryByTestId('run-button')).not.toBeInTheDocument()
+  const button = screen.getByTestId('run-button')
+  expect(button).toHaveTextContent('Stop')
+  expect(button).toBeEnabled()
+  expect(screen.queryByTestId('cancel-run')).not.toBeInTheDocument()
+  fireEvent.click(button)
+  expect(cancel).toHaveBeenCalledWith('run-bar')
+})
+
+test('Review returns to Graph and does not restart or clear the approval', () => {
+  installUltra()
+  const start = vi.spyOn(runStore, 'start')
+  runInAction(() => {
+    runStore.reviewOpen = true
+  })
+  const { onNavigate } = renderBar()
+  const button = screen.getByTestId('run-button')
+  expect(button).toHaveTextContent('Review')
+  fireEvent.click(button)
+  expect(onNavigate).toHaveBeenCalledWith('graph')
+  expect(start).not.toHaveBeenCalled()
+  expect(runStore.reviewOpen).toBe(true)
+  start.mockRestore()
+})
+
+test('Run goes to Graph and opens review', () => {
+  installUltra()
+  const start = vi.spyOn(runStore, 'start')
+  const { onNavigate } = renderBar()
+  const button = screen.getByTestId('run-button')
+  expect(button).toHaveTextContent('Run')
+  expect(button).toBeEnabled()
+  fireEvent.click(button)
+  expect(onNavigate).toHaveBeenCalledWith('graph')
+  expect(start).toHaveBeenCalledTimes(1)
+  expect(onNavigate.mock.invocationCallOrder[0]).toBeLessThan(start.mock.invocationCallOrder[0]!)
+  start.mockRestore()
 })
 
 test('a recorded persistence-error is visible in the title bar and is not a run-error', () => {
@@ -118,9 +167,7 @@ test('a cancelled run shows cancelled chrome and is not painted as start-error',
     at: 1725300000001,
     type: 'run-finished',
     status: 'cancelled',
-    totalTokens: 0,
-    totalCostUsd: 0,
-    dropped: 0,
+    phase: 'cancelled',
     ackedThrough: 2,
   })
   renderBar()
@@ -137,21 +184,59 @@ test('with no project, the production project control reads Select project', () 
 
 test('after the native picker returns a directory, the control shows that directory basename', async () => {
   const select = vi.fn(async () => '/tmp/content-pipeline')
-  window.ultra = {
-    flags: { mock: true, test: true, mockScript: null, live: false },
-    appearance: { sync: () => false, subscribe: () => () => {} },
-    setWindowBackground: () => {},
-    run: { start: () => {}, ack: () => {}, cancel: () => {}, onEvent: () => () => {} },
-    library: { importFromDir: async () => ({ files: [], rejected: [] }) },
-    state: { load: async () => null, save: () => {} },
-    config: { liveConfig: async () => ({ available: false }) },
-    project: { select },
-  }
+  installUltra(select)
   renderBar()
   fireEvent.click(screen.getByTestId('project-select'))
+  fireEvent.click(screen.getByTestId('project-menu-select'))
   await waitFor(() => expect(screen.getByTestId('project-select')).toHaveTextContent('content-pipeline'))
   expect(select).toHaveBeenCalledTimes(1)
   expect(screen.queryByTestId('__ultraTest')).not.toBeInTheDocument()
+})
+
+test('recent projects use the basename as the label and the full path as the accessible name', () => {
+  runInAction(() => {
+    projectStore.recent = ['/tmp/content-pipeline', '/tmp/other-app']
+  })
+  renderBar()
+  fireEvent.click(screen.getByTestId('project-select'))
+  const items = screen.getAllByTestId('project-recent')
+  expect(items[0]).toHaveTextContent('content-pipeline')
+  expect(items[0]).toHaveAccessibleName('/tmp/content-pipeline')
+  expect(items[1]).toHaveAccessibleName('/tmp/other-app')
+  expect(screen.queryByText('~/Codes/ultra-ralph')).not.toBeInTheDocument()
+})
+
+test('choosing a graph shows the name main wrote', async () => {
+  const open = vi.fn(async () => 'notes.graph')
+  installUltra()
+  window.ultra = {
+    ...window.ultra!,
+    graph: { list: async () => ['notes.graph'], open },
+  }
+  projectStore.setPath('/tmp/content-pipeline')
+  runInAction(() => {
+    projectStore.graphs = ['notes.graph']
+  })
+  renderBar()
+  fireEvent.click(screen.getByTestId('project-select'))
+  fireEvent.click(screen.getByTestId('project-graph-notes.graph'))
+  await waitFor(() => expect(screen.getByTestId('titlebar-filename')).toHaveTextContent('notes.graph'))
+  expect(open).toHaveBeenCalledWith('notes.graph')
+})
+
+test('Escape closes the project menu and leaves review alone when review is open', () => {
+  renderBar()
+  fireEvent.click(screen.getByTestId('project-select'))
+  expect(screen.getByTestId('project-menu')).toBeVisible()
+  fireEvent.keyDown(window, { key: 'Escape' })
+  expect(screen.queryByTestId('project-menu')).not.toBeInTheDocument()
+
+  fireEvent.click(screen.getByTestId('project-select'))
+  runInAction(() => {
+    runStore.reviewOpen = true
+  })
+  fireEvent.keyDown(window, { key: 'Escape' })
+  expect(screen.getByTestId('project-menu')).toBeVisible()
 })
 
 test('live start without a project is refused with a visible start-error and does not call run.start', () => {

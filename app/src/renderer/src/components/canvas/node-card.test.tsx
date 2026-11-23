@@ -1,16 +1,16 @@
 import { render, screen } from '@testing-library/react'
-import { NodeCard } from './node-card'
+import { NodeFace } from './node-card'
 
-describe('NodeCard', () => {
-  it('shows the node label and harness chip for an agent node', () => {
-    render(<NodeCard nodeId="node-spec" label="Spec" agent="zcode" reduce={false} />)
+describe('NodeFace', () => {
+  it('shows the pip, name, harness, purpose, and markdown filename', () => {
+    render(
+      <NodeFace id="node-spec" label="Spec" agent="zcode" md="spec.md" purpose="Write the brief." status="running" />,
+    )
     expect(screen.getByTestId('node-card-node-spec')).toHaveTextContent('Spec')
     expect(screen.getByTestId('node-harness-node-spec')).toHaveTextContent('zcode')
-  })
-
-  it('marks a reduce node instead of a harness chip', () => {
-    render(<NodeCard nodeId="node-merge" label="Merge" agent={null} reduce />)
-    expect(screen.getByTestId('node-card-node-merge')).toHaveAttribute('data-reduce', 'true')
-    expect(screen.getByTestId('node-harness-node-merge')).toHaveTextContent('reduce')
+    expect(screen.getByTestId('node-purpose-node-spec')).toHaveTextContent('Write the brief.')
+    expect(screen.getByTestId('node-file-node-spec')).toHaveTextContent('spec.md')
+    expect(screen.getByTestId('node-pip-node-spec')).toHaveAttribute('data-status', 'running')
+    expect(screen.getByTestId('node-card-node-spec')).not.toHaveAttribute('data-reduce')
   })
 })

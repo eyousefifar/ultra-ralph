@@ -1,13 +1,10 @@
 import { graphStore } from './graph-store'
-import { forgeStore } from './forge-store'
 import { projectStore } from './project-store'
-import { promptStore } from './prompt-store'
 import { runStore } from './run-store'
+import { studioStore } from './studio-store'
 import { getHydrated } from './persistence'
 
-/** Test bridge (docs/platform/e2e-testing.md): engine milestones for the
- *  harness. Extracted from run-store to keep both under the file-length
- *  ratchet; installed only when the ULTRA_TEST harness flag is set. */
+/** Test bridge. Installed only when the ULTRA_TEST harness flag is set. */
 export function installTestBridge(): void {
   ;(window as unknown as { __ultraTest: object }).__ultraTest = {
     stats: () => ({
@@ -15,53 +12,56 @@ export function installTestBridge(): void {
       finished: runStore.finished,
       running: runStore.running,
       settledStatus: runStore.settledStatus,
+      phase: runStore.phase,
+      transport: runStore.transport,
       lastSeq: runStore.lastSeq,
       events: runStore.events.length,
-      logLines: runStore.logLines.length,
       ackedThrough: runStore.ackedThrough,
-      dropped: runStore.dropped,
       hostAcked: runStore.hostAcked,
-      tokens: runStore.totals.tokens,
-      costUsd: runStore.totals.costUsd,
     }),
-    // harness paths sign off like the sheet flow: the run host refuses
-    // unapproved starts (P8 outcome-1 review r7)
     startFixture: (fixture: string) => runStore.startFixture(fixture, true),
-    attemptDiff: (nodeId: string) => runStore.attemptDiff(nodeId),
-    compileForNode: (nodeId: string, task: string) => forgeStore.compileForNode(nodeId, task),
-    lastImport: () => forgeStore.lastImport,
-    persistenceState: () => ({ hydrated: getHydrated(), skills: forgeStore.skills.length }),
-    importFromDir: (dir: string) => forgeStore.importFromDir(dir),
+    persistenceState: () => ({
+      hydrated: getHydrated(),
+      runs: Object.values(runStore.summaries).reduce((sum, list) => sum + list.length, 0),
+    }),
     startLive: (graph: unknown) => runStore.startLive(graph, undefined, true),
-    /** Native picker is a main-process dialog; e2e seeds the selected path. */
     setProjectPath: (dir: string) => projectStore.setPath(dir),
-    /** Demo/e2e: a task authored as a frozen prompt version — the text live
-     *  compiles dispatch to nodes without their own pinned promptRef. */
-    seedPrompt: (text: string) => promptStore.seedFrozen(text),
-    attemptSnapshots: (nodeId: string) => runStore.attemptSnapshots(nodeId),
-    // e2e scaffolding: load an arbitrary canvas graph so tests can drive the
-    // PRODUCTION Run button against authored agents (P8 review r2).
-    loadCanvasGraph: (graph: { nodes: unknown[]; edges: unknown[] }) =>
-      graphStore.loadGraph(graph as Parameters<typeof graphStore.loadGraph>[0]),
-    setBudget: (nodeId: string, tokens: number) => forgeStore.setBudget(nodeId, tokens),
-    budgetFor: (nodeId: string) => forgeStore.budgetFor(nodeId),
+    seedPrompt: (text: string) => {
+      const id = graphStore.order[0]
+      if (!id) return 0
+      const pin = studioStore.seedFrozen(id, text)
+      graphStore.setNodePromptRef(id, pin)
+      return pin.version
+    },
+    seedAgent: (id: string, text: string) => {
+      const pin = studioStore.seedFrozen(id, text)
+      graphStore.setNodePromptRef(id, pin)
+      return pin.version
+    },
+    loadCanvasGraph: (graph: { nodes: Array<Record<string, unknown>>; edges: unknown[]; order?: string[] }) => {
+      const nodes = graph.nodes.map((node) => ({
+        ...node,
+        md: typeof node.md === 'string' && node.md !== '' ? node.md : `${String(node.id)}.md`,
+      }))
+      graphStore.loadGraph({ ...graph, nodes } as Parameters<typeof graphStore.loadGraph>[0])
+      if (!projectStore.graphFile) projectStore.setGraphFile('run.graph')
+    },
     canvasNodeCount: () => graphStore.nodes.size,
     bumpGraphVersion: () => graphStore.bumpVersion(),
     graphVersion: () => graphStore.version,
-    // e2e scaffolding: hydrate the canvas with the fixture's graph so the check
-    // edge under the eval gate can be asserted (the authored-graph compile is P7).
     loadGateGraph: () => {
       graphStore.loadGraph({
         nodes: [
-          { id: 'node-source', kind: 'agent', agent: 'zcode', label: 'Source', position: { x: 80, y: 220 }, inputs: [], output: { id: 'src-out', kind: 'json' } },
-          { id: 'node-check', kind: 'agent', agent: 'claude', label: 'Checker', position: { x: 400, y: 220 }, inputs: [{ id: 'src-out', kind: 'json' }], output: { id: 'check-out', kind: 'json' } },
-          { id: 'node-publish', kind: 'agent', agent: 'claude', label: 'Publish', position: { x: 720, y: 220 }, inputs: [{ id: 'check-out', kind: 'json' }], output: { id: 'pub-out', kind: 'json' } },
+          { id: 'node-source', kind: 'agent', agent: 'zcode', label: 'Source', md: 'source.md', purpose: 'Read the brief.', position: { x: 80, y: 220 } },
+          { id: 'node-checker', kind: 'agent', agent: 'claude', label: 'Checker', md: 'checker.md', purpose: 'Check the draft.', position: { x: 400, y: 220 } },
+          { id: 'node-publish', kind: 'agent', agent: 'claude', label: 'Publish', md: 'publish.md', purpose: 'Write the summary.', position: { x: 720, y: 220 } },
         ],
         edges: [
-          { id: 'edge-src-check', source: 'node-source', sourcePort: 'src-out', target: 'node-check', targetPort: 'src-out', kind: 'data', onTheWire: 'json → json', runStatus: 'idle' },
-          { id: 'edge-check-publish', source: 'node-check', sourcePort: 'check-out', target: 'node-publish', targetPort: 'check-out', kind: 'check', onTheWire: 'json → json', runStatus: 'idle' },
+          { id: 'edge-src-check', source: 'node-source', target: 'node-checker' },
+          { id: 'edge-check-publish', source: 'node-checker', target: 'node-publish' },
         ],
       })
+      if (!projectStore.graphFile) projectStore.setGraphFile('run.graph')
     },
   }
 }

@@ -21,5 +21,12 @@ export default defineConfig({
       name: 'release',
       testMatch: ['packaged-perf.spec.ts', 'update-lifecycle.spec.ts'],
     },
+    // On demand: one Studio edit and one run through droid's GLM model.
+    // `npm run test:e2e` stays on source and does not call the model.
+    {
+      name: 'live',
+      testMatch: ['z-glm.spec.ts'],
+      timeout: 600_000,
+    },
   ],
 })

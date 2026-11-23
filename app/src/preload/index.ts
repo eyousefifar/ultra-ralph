@@ -36,13 +36,10 @@ const api: PreloadApi = {
   },
   run: {
     start(request: {
-      mode: 'mock' | 'live'
+      graphPath: string
+      approved: boolean
+      transport: 'mock' | 'live'
       fixture?: string
-      fromNode?: string
-      graph?: unknown
-      skillsByNode?: unknown
-      approved?: boolean
-      projectRoot?: string
     }) {
       ipcRenderer.send('ultra:run-start', { kind: 'start-run', ...request })
     },
@@ -52,20 +49,11 @@ const api: PreloadApi = {
     cancel(runId: string) {
       ipcRenderer.send('ultra:run-cancel', runId)
     },
-    applyWorkspace() {
-      return ipcRenderer.invoke('ultra:apply-workspace', { kind: 'apply-workspace' }) as Promise<{
-        ok: boolean
-        error?: string
-      }>
-    },
     onEvent(listener: (event: unknown) => void) {
       const onChange = (_event: IpcRendererEvent, data: unknown) => listener(data)
       ipcRenderer.on('ultra:event', onChange)
       return () => ipcRenderer.removeListener('ultra:event', onChange)
     },
-  },
-  library: {
-    importFromDir: (dir: string) => ipcRenderer.invoke('ultra:library-import', dir),
   },
   pty: {
     onSession(listener: (notice: unknown) => void) {
@@ -112,6 +100,56 @@ const api: PreloadApi = {
   },
   project: {
     select: () => ipcRenderer.invoke('ultra:project-select') as Promise<string | null>,
+    recent: () => ipcRenderer.invoke('ultra:project-recent') as Promise<string[]>,
+    openRecent: (dir: string) => ipcRenderer.invoke('ultra:project-open-recent', dir) as Promise<string | null>,
+    list: () => ipcRenderer.invoke('ultra:project-list') as Promise<{ paths: string[] } | { refused: string }>,
+    read: (req: { path: string }) => ipcRenderer.invoke('ultra:project-read', req) as Promise<{ path: string; text: string } | { path: string; reason: string }>,
+    write: (req: { path: string; text: string; createOnly?: boolean }) =>
+      ipcRenderer.invoke('ultra:project-write', req) as Promise<{ ok: true; path: string } | { path: string; reason: string }>,
+    delete: (req: { path: string }) =>
+      ipcRenderer.invoke('ultra:project-delete', req) as Promise<{ ok: true; path: string } | { path: string; reason: string }>,
+  },
+  chat: {
+    read: () => ipcRenderer.invoke('ultra:chat-read') as Promise<unknown>,
+    write: (file: unknown) => ipcRenderer.send('ultra:chat-write', file),
+    turn: (message: unknown) => ipcRenderer.send('ultra:chat-turn', message),
+    onTurn(listener: (notice: unknown) => void) {
+      const onNotice = (_event: IpcRendererEvent, data: unknown) => listener(data)
+      ipcRenderer.on('ultra:chat-turn', onNotice)
+      return () => ipcRenderer.removeListener('ultra:chat-turn', onNotice)
+    },
+  },
+  studio: {
+    read: () => ipcRenderer.invoke('ultra:studio-read') as Promise<unknown>,
+    write: (file: unknown) => ipcRenderer.send('ultra:studio-write', file),
+    session: (message: unknown) => ipcRenderer.send('ultra:studio-session', message),
+    onSession(listener: (notice: unknown) => void) {
+      const onNotice = (_event: IpcRendererEvent, data: unknown) => listener(data)
+      ipcRenderer.on('ultra:studio-session', onNotice)
+      return () => ipcRenderer.removeListener('ultra:studio-session', onNotice)
+    },
+  },
+  graph: {
+    list: () => ipcRenderer.invoke('ultra:graph-list') as Promise<string[]>,
+    open: (name: string) => ipcRenderer.invoke('ultra:graph-open', name) as Promise<string | null>,
+    read: (name: string) => ipcRenderer.invoke('ultra:graph-read', name) as Promise<unknown>,
+    ensure: () => ipcRenderer.invoke('ultra:graph-ensure') as Promise<unknown>,
+    write: (graph: unknown) => ipcRenderer.send('ultra:graph-write', graph),
+    onRefused(listener: (message: string) => void) {
+      const onRefused = (_event: IpcRendererEvent, message: unknown) => {
+        if (typeof message === 'string') listener(message)
+      }
+      ipcRenderer.on('ultra:graph-refused', onRefused)
+      return () => ipcRenderer.removeListener('ultra:graph-refused', onRefused)
+    },
+  },
+  memory: {
+    connect: (body) => ipcRenderer.invoke('ultra:memory', { kind: 'connect', ...body }),
+    disconnect: () => ipcRenderer.invoke('ultra:memory', { kind: 'disconnect' }),
+    ask: (body) => ipcRenderer.invoke('ultra:memory', { kind: 'ask', text: body.text }),
+    facts: (query) => ipcRenderer.invoke('ultra:memory', { kind: 'facts', ...query }),
+    memories: (query) => ipcRenderer.invoke('ultra:memory', { kind: 'memories', ...query }),
+    neighborhood: (query) => ipcRenderer.invoke('ultra:memory', { kind: 'neighborhood', ...query }),
   },
 }
 

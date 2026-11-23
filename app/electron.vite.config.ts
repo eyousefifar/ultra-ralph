@@ -7,14 +7,16 @@ import { defineConfig, externalizeDepsPlugin } from 'electron-vite'
 // Dev/watch builds emit ESM `out/main/run-host.js`. Main forks
 // `run-host.cjs` (utilityProcess loads CommonJS). This shim keeps that
 // contract without waiting for the production esbuild step.
-function writeRunHostCjsShim() {
+function writeUtilityCjsShims() {
   return {
-    name: 'write-run-host-cjs-shim',
+    name: 'write-utility-cjs-shims',
     closeBundle() {
-      writeFileSync(
-        resolve('out/main/run-host.cjs'),
-        "import('./run-host.js').catch((err) => { console.error(err); process.exit(1) })\n",
-      )
+      for (const name of ['run-host', 'memory-host']) {
+        writeFileSync(
+          resolve(`out/main/${name}.cjs`),
+          `import('./${name}.js').catch((err) => { console.error(err); process.exit(1) })\n`,
+        )
+      }
     },
   }
 }
@@ -24,7 +26,7 @@ function writeRunHostCjsShim() {
 // of the package-level "type": "module".
 export default defineConfig({
   main: {
-    plugins: [externalizeDepsPlugin(), writeRunHostCjsShim()],
+    plugins: [externalizeDepsPlugin(), writeUtilityCjsShims()],
     resolve: {
       alias: { '@shared': resolve('src/shared') },
     },
@@ -34,6 +36,8 @@ export default defineConfig({
           index: resolve('src/main/index.ts'),
           // utilityProcess entry: the mock/live run host (docs/platform/engine-and-skills.md)
           'run-host': resolve('src/run-host/main.ts'),
+          // utilityProcess entry: SQLite and provider probes. Not run-host.
+          'memory-host': resolve('src/memory-host/main.ts'),
         },
       },
     },

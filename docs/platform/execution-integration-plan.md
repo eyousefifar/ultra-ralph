@@ -1,5 +1,7 @@
 # Execution Integration Plan — live PTY terminals for agent runs
 
+> The PTY stack this plan shipped still stands (`pty-engine.md`, `terminal-ui.md`). Phase D completion (`ultra-output.md`, `@@ULTRA:DONE@@`, live gates) does not. The contract is `docs/implementation/04-runs.md`.
+
 > Roadmap for the feature this research serves: agents run **visibly** — an execution tab and
 > pop-out windows in the app, PTY-driven, with the existing typed run engine still owning gates,
 > reviews and replay. **Phases A–C are SHIPPED** (see "Slice status" below); Phase D (real

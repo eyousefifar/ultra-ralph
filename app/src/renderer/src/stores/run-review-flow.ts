@@ -1,65 +1,126 @@
 import { runInAction } from 'mobx'
-import { compiledAuthoredGraph, refuseWith } from './live-graph'
+import { graphStore } from './graph-store'
+import { projectStore } from './project-store'
+import { snapshotPersistedState } from './persistence'
+import { flushStudioFile } from './studio-store'
+import { blankRow } from './run-rows'
 import type { RunStore } from './run-store'
 
-/** Review-flow implementations (frame 3, run-review) — split from run-store
- *  to honor the file-length ratchet. The store exposes thin delegates. */
+export type ReviewNav = (tab: 'timeline' | 'execution') => void
 
-/** The Run control opens the BLOCKING pre-run review: live graphs are compiled
- *  HERE — confirmation runs the reviewed artifact unchanged. The cache is a
- *  module variable: MobX would deep-wrap the plain payload into proxies that
- *  cannot cross the IPC clone (P8 r2). */
+/** The Run control opens review. The checkbox starts cleared. Rows already on screen stay. */
 export function openReview(store: RunStore): void {
   if (!store.canRun) return
-  if (store.liveAvailable) {
-    const compiled = compiledAuthoredGraph(refuseWith((m) => (store.errorMessage = m)))
-    if (compiled === null) return // refusal recorded in errorMessage
-    setCompiledCache(compiled)
-    runInAction(() => {
-      store.reviewOpen = true
-    })
-    return
-  }
-  setCompiledCache(null)
   runInAction(() => {
+    if (!store.reviewOpen) {
+      store.phaseBeforeReview = store.phase
+      store.approved = false
+      store.reviewTransport = 'mock'
+    }
     store.reviewOpen = true
+    store.phase = 'review'
   })
 }
 
-/** Confirm on the review sheet: start the reviewed run with the sign-off. */
-export function confirmRun(store: RunStore): void {
+function scriptBasename(): string | undefined {
+  const script = typeof window === 'undefined' ? null : window.ultra?.flags.mockScript
+  if (!script) return undefined
+  const base = script.split(/[/\\]/).pop() ?? ''
+  return /^[a-z0-9-]+\.json$/.test(base) ? base : undefined
+}
+
+function refuse(store: RunStore, message: string): void {
+  runInAction(() => {
+    store.errorMessage = message
+    store.running = false
+  })
+}
+
+/** Flush the open project, write the canvas, then start. One message. */
+function sendStart(store: RunStore, transport: 'mock' | 'live', fixture?: string): boolean {
+  if (!projectStore.path) {
+    refuse(store, 'Select a project before starting a live run')
+    return false
+  }
+  const graphPath = projectStore.graphFile
+  if (!graphPath) {
+    refuse(store, 'graph file is not in the project')
+    return false
+  }
+  if (store.approved !== true) return false
+  const order = graphStore.order.filter((id) => graphStore.nodes.has(id))
+  if (order.length === 0) {
+    refuse(store, 'the canvas has no agents')
+    return false
+  }
+  runInAction(() => {
+    store.reviewOpen = false
+    store.transport = transport
+    store.running = true
+    store.finished = false
+    store.errorMessage = ''
+    store.settledStatus = null
+    store.setPhase('running', { keepTransport: true })
+    store.baseRows = order.map((id) => blankRow(id, 'queued'))
+    store.rows = store.baseRows.map((row) => ({ ...row }))
+    store.nodeStatus = Object.fromEntries(order.map((id) => [id, 'queued']))
+    store.focusId = order[0] ?? null
+  })
+  window.ultra?.state.flushSync?.(snapshotPersistedState())
+  window.ultra?.graph?.write?.(graphStore.toCanvas())
+  flushStudioFile()
+  window.ultra?.run.start({
+    graphPath,
+    approved: true,
+    transport,
+    ...(fixture ? { fixture } : {}),
+  })
+  return true
+}
+
+/** Confirm sends the reviewed transport. The product path omits a fixture name. */
+export function confirmRun(store: RunStore, onNavigate: ReviewNav = () => {}): void {
   if (!store.canRun) {
     cancelReview(store)
     return
   }
-  runInAction(() => {
-    store.reviewOpen = false
-  })
-  if (store.liveAvailable) {
-    const compiled = takeCompiledCache()
-    if (compiled === null) return // no reviewed artifact: nothing to run
-    store.startLive(compiled.graph, compiled.skillsByNode, true)
-    return
-  }
-  setCompiledCache(null)
-  store.startFixture('graph-run.json', true)
+  if (store.approved !== true) return
+  const transport = store.reviewTransport
+  if (transport === 'live' && !store.liveAvailable) return
+  const fixture = transport === 'mock' ? scriptBasename() : undefined
+  if (!sendStart(store, transport, fixture)) return
+  onNavigate(transport === 'mock' ? 'timeline' : 'execution')
 }
 
 export function cancelReview(store: RunStore): void {
-  setCompiledCache(null)
   runInAction(() => {
     store.reviewOpen = false
+    store.phase = store.phaseBeforeReview
   })
 }
 
-let compiledCache: { graph: unknown; skillsByNode: unknown } | null = null
-
-function setCompiledCache(compiled: { graph: unknown; skillsByNode: unknown } | null): void {
-  compiledCache = compiled
+/** Named fixture for the harness. Does not navigate. */
+export function startFixture(store: RunStore, fixture: string, approved?: boolean): void {
+  if (!store.canRun) return
+  runInAction(() => {
+    store.reviewTransport = 'mock'
+    if (approved === true) store.approved = true
+  })
+  if (approved !== true) return
+  sendStart(store, 'mock', fixture)
 }
 
-function takeCompiledCache(): { graph: unknown; skillsByNode: unknown } | null {
-  const compiled = compiledCache
-  compiledCache = null
-  return compiled
+/** Live start. Graph and skill arguments are ignored — the host reads the canvas file. */
+export function startLive(store: RunStore, _graph?: unknown, _skills?: unknown, approved?: boolean): void {
+  if (!store.canRun || !store.liveAvailable) return
+  runInAction(() => {
+    store.reviewTransport = 'live'
+    if (approved === true) store.approved = true
+  })
+  if (!projectStore.path) {
+    refuse(store, 'Select a project before starting a live run')
+    return
+  }
+  if (approved !== true) return
+  sendStart(store, 'live')
 }

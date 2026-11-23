@@ -1,18 +1,24 @@
 import { useEffect, useRef } from 'react'
 import { EditorView } from 'codemirror'
-import { studioCodeMirrorExtensions } from './studio-extensions'
+import { openPathFacet } from './reads-marks'
+import { readOnlyCompartment, readOnlyExtensions, studioCodeMirrorExtensions } from './studio-extensions'
 
 export interface PromptEditorProps {
   text: string
-  /** Read-only for P6: the edit path is the AI patch (accept/reject), not free-form edits. */
   readOnly?: boolean
+  onChange?: (text: string) => void
+  onOpenPath?: (path: string) => void
 }
 
-/** PromptEditor: CodeMirror 6 view of the selected prompt version. Text swaps
- *  (version selection, acceptance) dispatch into the live view. */
-export function PromptEditor({ text, readOnly = true }: PromptEditorProps) {
+/** CodeMirror 6 view of the agent document. The view is created once.
+ *  Read-only flips through a compartment. Store text is dispatched only when it differs. */
+export function PromptEditor({ text, readOnly = true, onChange, onOpenPath }: PromptEditorProps) {
   const hostRef = useRef<HTMLDivElement>(null)
   const viewRef = useRef<EditorView | null>(null)
+  const onChangeRef = useRef(onChange)
+  const onOpenRef = useRef(onOpenPath)
+  onChangeRef.current = onChange
+  onOpenRef.current = onOpenPath
 
   useEffect(() => {
     const host = hostRef.current
@@ -20,12 +26,25 @@ export function PromptEditor({ text, readOnly = true }: PromptEditorProps) {
     const view = new EditorView({
       doc: text,
       parent: host,
-      extensions: studioCodeMirrorExtensions(readOnly),
+      extensions: [
+        ...studioCodeMirrorExtensions(),
+        readOnlyCompartment.of(readOnlyExtensions(readOnly)),
+        openPathFacet.of((path) => onOpenRef.current?.(path)),
+        EditorView.updateListener.of((update) => {
+          if (update.docChanged) onChangeRef.current?.(update.state.doc.toString())
+        }),
+      ],
     })
     viewRef.current = view
     return () => view.destroy()
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the view is created once; text flows through dispatch
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the view is created once; text and read-only flow through dispatch
   }, [])
+
+  useEffect(() => {
+    const view = viewRef.current
+    if (!view) return
+    view.dispatch({ effects: readOnlyCompartment.reconfigure(readOnlyExtensions(readOnly)) })
+  }, [readOnly])
 
   useEffect(() => {
     const view = viewRef.current

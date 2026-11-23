@@ -7,25 +7,28 @@ export const NodeRunStatus = Type.Union([
   Type.Literal('ok'),
   Type.Literal('failed'),
   Type.Literal('skipped'),
-  /** Replay (inv.row9): the node's last checkpoint result was reused, not re-run. */
-  Type.Literal('reused'),
+  Type.Literal('killed'),
 ])
 
-/** Statuses a DRIVER may report: `skipped`/`reused` are engine-owned verdicts. */
+/** Statuses a driver may report. queued, running, skipped, and killed are engine-owned. */
 export const DriverNodeStatus = Type.Union([
-  Type.Literal('queued'),
-  Type.Literal('running'),
   Type.Literal('ok'),
   Type.Literal('failed'),
 ])
-
-export const LogLevel = Type.Union([Type.Literal('info'), Type.Literal('warn'), Type.Literal('error')])
 
 export const RunFinishedStatus = Type.Union([
   Type.Literal('ok'),
   Type.Literal('failed'),
   Type.Literal('cancelled'),
 ])
+
+export const RunPhase = Type.Union([
+  Type.Literal('finished'),
+  Type.Literal('checker-failed'),
+  Type.Literal('cancelled'),
+])
+
+export const Transport = Type.Union([Type.Literal('mock'), Type.Literal('live')])
 
 const Envelope = {
   runId: RunId,
@@ -35,61 +38,33 @@ const Envelope = {
   at: Type.Integer({ minimum: 0 }),
 }
 
-/** Refine-loop attempt (inv.row6): stamped by the engine on retried nodes.
- *  Attempt 1 (the initial execution) is left unstamped to keep early fixtures
- *  and streams byte-compatible. */
-const Attempt = Type.Optional(Type.Integer({ minimum: 1, maximum: 9 }))
+const Sentence = Type.String({ minLength: 1, maxLength: 120 })
+const Body = Type.String({ maxLength: 16_000 })
 
 export const RunEvent = Type.Union([
-  Type.Object({ ...Envelope, type: Type.Literal('run-started') }, { additionalProperties: false }),
-  /** Engine-owned: the node's driver invocation resolved successfully (inv.row5).
-   *  Emitted after runNode() resolves — the authoritative completion signal. */
-  Type.Object({ ...Envelope, type: Type.Literal('node-complete'), nodeId: NodeId, attempt: Attempt }, { additionalProperties: false }),
-  Type.Object({ ...Envelope, type: Type.Literal('node-status'), nodeId: NodeId, status: NodeRunStatus, attempt: Attempt }, { additionalProperties: false }),
   Type.Object({
     ...Envelope,
-    type: Type.Literal('node-log'),
-    nodeId: NodeId,
-    level: LogLevel,
-    line: Type.String({ minLength: 1, maxLength: 2000 }),
-    attempt: Attempt,
+    type: Type.Literal('run-started'),
+    transport: Type.Optional(Transport),
+    order: Type.Optional(Type.Array(NodeId, { maxItems: 40 })),
   }, { additionalProperties: false }),
   Type.Object({
     ...Envelope,
-    type: Type.Literal('node-usage'),
+    type: Type.Literal('node-status'),
     nodeId: NodeId,
-    tokens: Type.Integer({ minimum: 0, maximum: 1e9 }),
-    // bounded well below float precision so cumulative totals stay finite
-    costUsd: Type.Number({ minimum: 0, maximum: 1e6 }),
-    attempt: Attempt,
+    status: NodeRunStatus,
+    sentence: Type.Optional(Sentence),
+    body: Type.Optional(Body),
   }, { additionalProperties: false }),
-  /** Rubric verdict a checker node produced (drives eval gates, inv.row5). */
   Type.Object({
     ...Envelope,
-    type: Type.Literal('node-result'),
-    nodeId: NodeId,
-    score: Type.Number({ minimum: 0, maximum: 10 }),
-    attempt: Attempt,
+    type: Type.Literal('run-finished'),
+    status: RunFinishedStatus,
+    phase: RunPhase,
+    /** Host-observed ack horizon at settlement. */
+    ackedThrough: Type.Integer({ minimum: 0 }),
   }, { additionalProperties: false }),
-  /** Engine's gate verdict after a checker result (inv.rows 5-6). */
-  Type.Object({
-    ...Envelope,
-    type: Type.Literal('gate-eval'),
-    nodeId: NodeId,
-    blocks: NodeId,
-    score: Type.Number({ minimum: 0, maximum: 10 }),
-    threshold: Type.Number({ minimum: 0, maximum: 10 }),
-    passed: Type.Boolean(),
-    attempt: Type.Integer({ minimum: 1, maximum: 9 }),
-    /** Why a gate closed without a scored verdict (fail-closed paths, inv.row5). */
-    reason: Type.Optional(Type.Union([Type.Literal('below-threshold'), Type.Literal('no-verdict'), Type.Literal('node-failed')])),
-  }, { additionalProperties: false }),
-  Type.Object({ ...Envelope, type: Type.Literal('run-finished'), status: RunFinishedStatus, totalTokens: Type.Integer({ minimum: 0 }), totalCostUsd: Type.Number({ minimum: 0 }), dropped: Type.Integer({ minimum: 0 }), /** Host-observed ack horizon at settlement. */ ackedThrough: Type.Integer({ minimum: 0 }) }, { additionalProperties: false }),
-  /** Agent-bus structured report (docs/platform/agent-bus.md): a node delivered
-   *  its result through the ultra_report tool (source 'bus') or its payload
-   *  file was adopted with structured data attached (source 'file'). The
-   *  node-log stream still carries the payload TEXT; this event carries the
-   *  machine-consumable part. Emitted via the engine's external path. */
+  /** Kept so the agent-bus unit tests still typecheck. The run schedule does not emit this. */
   Type.Object({
     ...Envelope,
     type: Type.Literal('node-report'),
@@ -98,9 +73,7 @@ export const RunEvent = Type.Union([
     data: Type.Optional(Type.Unknown()),
     source: Type.Union([Type.Literal('bus'), Type.Literal('file')]),
   }, { additionalProperties: false }),
-  /** Agent-bus consult lifecycle: node `nodeId` called ultra_consult on
-   *  `agent`. The consultee runs in its own PTY session (childSessionId, set
-   *  once running) visible in the Execution tab; `detail` bounds failure text. */
+  /** Kept so the agent-bus unit tests still typecheck. The run schedule does not emit this. */
   Type.Object({
     ...Envelope,
     type: Type.Literal('node-consult'),
@@ -117,42 +90,39 @@ export const RunEvent = Type.Union([
 export type RunEventT = Static<typeof RunEvent>
 export type NodeRunStatusT = Static<typeof NodeRunStatus>
 export type RunFinishedStatusT = Static<typeof RunFinishedStatus>
+export type RunPhaseT = Static<typeof RunPhase>
+export type TransportT = Static<typeof Transport>
 
-/** One settled run in the persisted history (inv.row18): runs survive relaunch
- *  alongside graphs, prompt versions and skills (P8 review r4). */
+/** One settled run in prefs. Keyed by absolute graph path, cap 20. Not the transcript ring. */
 export const RunSummary = Type.Object(
   {
-    runId: RunId,
-    status: RunFinishedStatus,
-    totalTokens: Type.Integer({ minimum: 0 }),
-    totalCostUsd: Type.Number({ minimum: 0 }),
-    /** Wall-clock settlement time (epoch ms). */
-    at: Type.Integer({ minimum: 0 }),
+    id: RunId,
+    graphPath: Type.String({ minLength: 1, maxLength: 4096 }),
+    transport: Transport,
+    phase: RunPhase,
+    startedAt: Type.Integer({ minimum: 0 }),
+    finishedAt: Type.Integer({ minimum: 0 }),
+    agents: Type.Array(
+      Type.Object({
+        id: NodeId,
+        status: NodeRunStatus,
+        sentence: Type.String({ maxLength: 120 }),
+      }, { additionalProperties: false }),
+      { maxItems: 40 },
+    ),
   },
   { additionalProperties: false },
 )
 export type RunSummaryT = Static<typeof RunSummary>
-export type GateEvalEventT = Extract<RunEventT, { type: 'gate-eval' }>
-export type NodeResultEventT = Extract<RunEventT, { type: 'node-result' }>
 
-/** Refine-loop ceiling (inv.row6): 1 initial execution + 2 retries. */
+/** Same agent, at most 2 retries (3 starts). */
 export const MAX_GATE_ATTEMPTS = 3
 
-/** Runtime schema for driver-owned events (node-scoped; lifecycle events are
- *  engine-owned). Both the engine boundary and the mock fixtures derive from it. */
-export const DriverNodeStatusEvent = Type.Object({ type: Type.Literal('node-status'), nodeId: NodeId, status: DriverNodeStatus }, { additionalProperties: false })
-export const DriverNodeLogEvent = Type.Object({ type: Type.Literal('node-log'), nodeId: NodeId, level: LogLevel, line: Type.String({ minLength: 1, maxLength: 2000 }) }, { additionalProperties: false })
-export const DriverNodeUsageEvent = Type.Object({
-  type: Type.Literal('node-usage'),
+export const DriverEvent = Type.Object({
+  type: Type.Literal('node-status'),
   nodeId: NodeId,
-  tokens: Type.Integer({ minimum: 0, maximum: 1e9 }),
-  costUsd: Type.Number({ minimum: 0, maximum: 1e6 }),
+  status: DriverNodeStatus,
+  sentence: Type.Optional(Sentence),
+  body: Type.Optional(Body),
 }, { additionalProperties: false })
-export const DriverNodeResultEvent = Type.Object({ type: Type.Literal('node-result'), nodeId: NodeId, score: Type.Number({ minimum: 0, maximum: 10 }) }, { additionalProperties: false })
-export const DriverEvent = Type.Union([
-  DriverNodeStatusEvent,
-  DriverNodeLogEvent,
-  DriverNodeUsageEvent,
-  DriverNodeResultEvent,
-])
 export type DriverEventT = Static<typeof DriverEvent>

@@ -20,23 +20,83 @@ export interface RunChannel {
   /** Firehose of run-host messages (RunEvent payloads + host notices). */
   onEvent(listener: (event: unknown) => void): () => void
   start(request: {
-    mode: 'mock' | 'live'
+    graphPath: string
+    approved: boolean
+    transport: 'mock' | 'live'
     fixture?: string
-    fromNode?: string
-    graph?: unknown
-    skillsByNode?: unknown
-    approved?: boolean
-    projectRoot?: string
   }): void
   ack(runId: string, upTo: number): void
   cancel(runId: string): void
-  /** Copy the retained workspace dest onto the selected project (main applies). */
-  applyWorkspace?(): Promise<{ ok: boolean; error?: string }>
 }
 
 /** Native directory picker — main owns the dialog; renderer stores the result. */
 export interface ProjectApi {
   select(): Promise<string | null>
+  /** Recent directories from prefs, most recent first. Optional for partial test mocks. */
+  recent?(): Promise<string[]>
+  /** Switch to a directory already stored by project-select. */
+  openRecent?(dir: string): Promise<string | null>
+  /** Project markdown, at most 200 relative paths. */
+  list?(): Promise<{ paths: string[] } | { refused: string }>
+  read?(req: { path: string }): Promise<{ path: string; text: string } | { path: string; reason: string }>
+  write?(req: { path: string; text: string; createOnly?: boolean }): Promise<{ ok: true; path: string } | { path: string; reason: string }>
+  delete?(req: { path: string }): Promise<{ ok: true; path: string } | { path: string; reason: string }>
+}
+
+/** Chat turn. The harness answers. The renderer applies the plan. */
+export interface ChatApi {
+  read(): Promise<unknown>
+  write(file: unknown): void
+  turn(message: unknown): void
+  onTurn(listener: (notice: unknown) => void): () => void
+}
+
+/** Studio documents beside the open graph, and the harness session. */
+export interface StudioApi {
+  read(): Promise<unknown>
+  write(file: unknown): void
+  session(message: unknown): void
+  onSession(listener: (notice: unknown) => void): () => void
+}
+
+/** Memory cockpit. The utility owns SQLite and the provider probe. No vectors. */
+export interface MemoryApi {
+  connect(body: {
+    embed: { where: 'local' | 'remote' | 'cli'; endpoint: string; model: string }
+    llm: { where: 'local' | 'remote' | 'cli'; endpoint: string; model: string }
+  }): Promise<{ ok: true } | { reason: string }>
+  disconnect(): Promise<{ ok: true } | { reason: string }>
+  ask(body: { text: string }): Promise<{ text: string } | { reason: string }>
+  facts(query: { offset: number; limit: number; q: string }): Promise<{
+    total: number
+    matched: number
+    rows: Array<{ id: string; subject: string; predicate: string; object: string; unitId: string; state: 'approved' | 'closed' }>
+  }>
+  memories(query: { offset: number; limit: number; q: string }): Promise<{
+    total: number
+    matched: number
+    rows: Array<{ id: string; kind: 'source' | 'fact'; text: string; closed: boolean }>
+  }>
+  neighborhood(query: { focusId: string }): Promise<{
+    nodes: Array<{ id: string; kind: 'source' | 'fact'; text: string; closed: boolean; depth: number; line: string }>
+    edges: Array<{ id: string; source: string; target: string; type: 'SUPERSEDES' | 'DERIVED_FROM' }>
+    clipped: boolean
+  }>
+}
+
+/** Top-level graphs in the open project. The shell lists and chooses; the editor loads. */
+export interface GraphApi {
+  list(): Promise<string[]>
+  /** Ask main to record prefs.open.graphFile. Returns the name main wrote. */
+  open(name: string): Promise<string | null>
+  /** Validated CanvasGraph, or `{ refused }`. Optional so partial test mocks typecheck. */
+  read?(name: string): Promise<unknown>
+  /** Create or choose the open graph. Optional so partial test mocks typecheck. */
+  ensure?(): Promise<unknown>
+  /** Debounced atomic write. Main validates before it touches the file. */
+  write?(graph: unknown): void
+  /** Main refused a write. The listener receives the reason string. */
+  onRefused?(listener: (message: string) => void): () => void
 }
 
 /** Read-only library import: main reads *.md files from a local directory and
@@ -95,9 +155,15 @@ export interface PreloadApi {
   readonly run: RunChannel
   /** Optional so incomplete test mocks still typecheck; production always sets it. */
   readonly pty?: PtyChannel
-  readonly library: LibraryApi
+  readonly library?: LibraryApi
   readonly state: StateApi
   readonly config: ConfigApi
   /** Optional so incomplete test mocks still typecheck; production always sets it. */
   readonly project?: ProjectApi
+  /** Optional so incomplete test mocks still typecheck; production always sets it. */
+  readonly graph?: GraphApi
+  readonly studio?: StudioApi
+  readonly chat?: ChatApi
+  /** Optional so incomplete test mocks still typecheck; production always sets it. */
+  readonly memory?: MemoryApi
 }

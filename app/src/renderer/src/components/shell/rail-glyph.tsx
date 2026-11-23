@@ -1,8 +1,7 @@
 import type { ReactNode } from 'react'
 import type { TabId } from './tab-ids'
 
-// Inline SVG glyphs traced from the reference shots (design/themes.md: no external
-// icon assets). Shared by the icon rail and the titlebar wordmark.
+// Inline SVG glyphs traced from design/ui. Shared by the icon rail and the wordmark.
 export function Glyph({ id }: { id: TabId }): ReactNode {
   const common = {
     width: 18,
@@ -16,6 +15,12 @@ export function Glyph({ id }: { id: TabId }): ReactNode {
     'aria-hidden': true,
   } as const
   switch (id) {
+    case 'chat':
+      return (
+        <svg {...common}>
+          <path d="M5.5 16.2 4 19.2V7.4A2.4 2.4 0 0 1 6.4 5h11.2A2.4 2.4 0 0 1 20 7.4v6.4a2.4 2.4 0 0 1-2.4 2.4H5.5z" />
+        </svg>
+      )
     case 'graph':
       return (
         <svg {...common}>
@@ -23,14 +28,6 @@ export function Glyph({ id }: { id: TabId }): ReactNode {
           <circle cx="17" cy="5.5" r="2.2" />
           <circle cx="17" cy="18.5" r="2.2" />
           <path d="M8.4 10.9l6.5-4.1M8.4 13.1l6.5 4.1" />
-        </svg>
-      )
-    case 'system':
-      return (
-        <svg {...common}>
-          <rect x="4" y="4" width="9" height="9" rx="1.5" />
-          <rect x="11" y="11" width="9" height="9" rx="1.5" />
-          <path d="M13 8.5h7M20 8.5v7" />
         </svg>
       )
     case 'timeline':
@@ -43,17 +40,10 @@ export function Glyph({ id }: { id: TabId }): ReactNode {
         </svg>
       )
     case 'execution':
-      // Terminal: a prompt chevron and cursor line.
       return (
         <svg {...common}>
           <rect x="3.5" y="4.5" width="17" height="15" rx="2" />
           <path d="M7.5 9.5l3.5 2.8-3.5 2.8M12.8 15.4h4" />
-        </svg>
-      )
-    case 'forge':
-      return (
-        <svg {...common}>
-          <path d="M4 7h10c0 2.9-2.3 5-5.2 5.2V14h3.9c1.3 0 2.3 1 2.3 2.3v.7H6v-.7c0-1.3 1-2.3 2.3-2.3h.9v-1.8C6.6 11.3 4.7 9.4 4 7z" />
         </svg>
       )
     case 'studio':

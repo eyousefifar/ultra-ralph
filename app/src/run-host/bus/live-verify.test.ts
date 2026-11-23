@@ -123,8 +123,7 @@ d('live bus — real harness vertical', () => {
     execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', 'add', '-A'], { cwd: projectRoot })
     execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'init'], { cwd: projectRoot })
     const wsRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'bus-live-ws-'))
-    const manifestRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'bus-live-man-'))
-    roots.push(wsRoot, manifestRoot)
+    roots.push(wsRoot)
     const events: DriverEventT[] = []
     const statuses = new Map<string, string>()
     const b = createLiveBus({
@@ -132,8 +131,6 @@ d('live bus — real harness vertical', () => {
       env: { ...process.env, ULTRA_BUS_BRIDGE: BRIDGE } as Record<string, string | undefined>,
       projectRoot,
       wsRoot,
-      manifestRoot,
-      skillsByNode: {},
       registry,
       agentOf: () => HARNESS,
       routeFor: () => ({ command: HARNESS_CLI, args: [] }),
@@ -167,10 +164,9 @@ d('live bus — real harness vertical', () => {
       workspaces: () => ws,
       timeoutMs: NODE_TIMEOUT_MS,
       env: b.agentEnv('node-a'),
-      bus: { hub: b.hub, outputKind: () => 'text' },
     })
     const { events: driverEvents, emit } = makeEvents()
-    await driver.runNode(emit, new AbortController().signal, 'node-a', 1, [])
+    await driver.runNode(emit, new AbortController().signal, 'node-a', 1)
     const last = driverEvents.filter((e) => e.type === 'node-status').at(-1) as { status: string }
     expect(last.status).toBe('ok')
     const report = b.hub.peek('node:node-a')
@@ -194,11 +190,10 @@ d('live bus — real harness vertical', () => {
       workspaces: () => ws,
       timeoutMs: NODE_TIMEOUT_MS * 2,
       env: b.agentEnv('node-a'),
-      bus: { hub: b.hub, outputKind: () => 'text' },
     })
     await driver.runNode((e) => {
       driverEvents.push(e)
-    }, new AbortController().signal, 'node-a', 1, [])
+    }, new AbortController().signal, 'node-a', 1)
     const last = driverEvents.filter((e) => e.type === 'node-status').at(-1) as { status: string }
     expect(last.status).toBe('ok')
     const report = b.hub.peek('node:node-a')

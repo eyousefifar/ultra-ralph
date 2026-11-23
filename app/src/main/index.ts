@@ -1,76 +1,29 @@
 import { join } from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme } from 'electron'
 import fs from 'node:fs'
-import path from 'node:path'
 import { Value } from '@sinclair/typebox/value'
 import { Type } from '@sinclair/typebox'
-
-const LibraryImportRequest = Type.String({ minLength: 1, maxLength: 1024 })
-const MAX_IMPORT_FILE_BYTES = 100_000
-const MAX_IMPORT_FILES = 200
-
-// Read-only skill import (inv.row14): main reads *.md files from a local
-// directory and returns a closed {files, rejected} envelope — per-file failures
-// are reported individually, never collapsing the whole batch (P7 review r4).
-ipcMain.handle('ultra:library-import', (_event, payload: unknown) => {
-  // Fail closed (P7 review r7): an invalid request is REFUSED — never resolved
-  // into a cwd scan. Entries are lstat-checked so symlinks are refused, not
-  // followed to files outside the selected directory.
-  if (!Value.Check(LibraryImportRequest, payload)) {
-    return { files: [], rejected: [{ name: '(request)', reason: 'invalid import request' }] }
-  }
-  const files: Array<{ name: string; content: string }> = []
-  const rejected: Array<{ name: string; reason: string }> = []
-  let dir = ''
-  try {
-    dir = path.resolve(payload)
-    const dirStat = fs.lstatSync(dir)
-    if (dirStat.isSymbolicLink() || !dirStat.isDirectory()) throw new Error('not a plain directory')
-    const entries = fs
-      .readdirSync(dir)
-      .filter((f) => f.toLowerCase().endsWith('.md'))
-      .sort()
-    if (entries.length > MAX_IMPORT_FILES) {
-      return { files: [], rejected: [{ name: dir, reason: `too many files (>${MAX_IMPORT_FILES})` }] }
-    }
-    for (const name of entries) {
-      const full = path.join(dir, name)
-      try {
-        const st = fs.lstatSync(full) // no-follow: symlinked entries are refused
-        if (st.isSymbolicLink()) {
-          rejected.push({ name, reason: 'symlinked entries are not imported' })
-          continue
-        }
-        if (!st.isFile()) {
-          rejected.push({ name, reason: 'not a regular file' })
-          continue
-        }
-        if (st.size > MAX_IMPORT_FILE_BYTES) {
-          rejected.push({ name, reason: 'file exceeds 100 kB' })
-          continue
-        }
-        files.push({ name, content: fs.readFileSync(full, 'utf8') })
-      } catch (err) {
-        rejected.push({ name, reason: String(err).slice(0, 120) })
-      }
-    }
-  } catch (err) {
-    return { files: [], rejected: [{ name: String(payload), reason: String(err).slice(0, 120) }] }
-  }
-  return { files, rejected }
-})
-
 import { UpdateDownloadedNotice } from '../shared/contracts/protocol'
-import { startRunHost, requestRunHostShutdown } from './run-host'
-import { loadState, saveState, acceptRendererState, createCoalescingWriter, sendPersistenceNotice, PersistedState, type PersistedStateT } from './persistence'
+import { harnessInstalled } from '../run-host/harness/resolve'
+import { startRunHost, requestRunHostShutdown, setRunHostProject } from './run-host'
+import { startMemoryHost, requestMemoryHostShutdown } from './memory-host'
+import { saveState, acceptRendererState, createCoalescingWriter, sendPersistenceNotice, PersistedState, type PersistedStateT } from './persistence'
+import { loadWorkingState, rememberSelectedProject } from './project-catalog'
+import { registerProjectCatalog } from './project-catalog-ipc'
+import { registerGraphFiles } from './graph-file-ipc'
+import { registerProjectFiles } from './project-files'
+import { registerStudioFiles } from './studio-file'
+import { registerStudioIpc, setStudioProject } from './studio-ipc'
+import { registerChatFiles } from './chat-file'
+import { registerChatIpc } from './chat-ipc'
 import { createQuitCoordinator } from './quit-coordinator'
 
-// Renderer Run button (P8 review r2): live mode is offered when ANY CLI route
-// is configured host-side (generic or per-agent).
+// Live mode is offered when an env CLI route is set, or when droid, grok,
+// codex, claude, or gemini is on PATH. The env route still wins at spawn.
 ipcMain.handle('ultra:live-config', () => {
   const env = process.env
   const perAgent = Object.keys(env).some((k) => k.startsWith('ULTRA_LIVE_CLI_'))
-  return { available: Boolean(env.ULTRA_LIVE_CLI) || perAgent }
+  return { available: Boolean(env.ULTRA_LIVE_CLI) || perAgent || harnessInstalled(env) }
 })
 
 const SelectedProjectPath = Type.String({ minLength: 1, maxLength: 4096 })
@@ -90,6 +43,12 @@ ipcMain.handle('ultra:project-select', async (event) => {
     if (!fs.statSync(selected).isDirectory()) return null
   } catch {
     return null
+  }
+  try {
+    const dir = USER_DATA ?? app.getPath('userData')
+    lastAcceptedState = rememberSelectedProject(dir, lastAcceptedState, selected)
+  } catch (err) {
+    console.error('[project] recent project update failed:', err)
   }
   return selected
 })
@@ -155,8 +114,28 @@ const USER_DATA = TEST_MODE ? process.env.ULTRA_USER_DATA : undefined
 // the file lives in app-owned userData and survives relaunch.
 ipcMain.handle('ultra:state-load', () => {
   const dir = USER_DATA ?? app.getPath('userData')
-  return loadState(dir)
+  const state = loadWorkingState(dir)
+  if (!state) return null
+  lastAcceptedState = state
+  return state
 })
+
+const catalogDeps = {
+  userDataDir: () => USER_DATA ?? app.getPath('userData'),
+  getState: () => lastAcceptedState,
+  setState: (state: PersistedStateT) => {
+    lastAcceptedState = state
+  },
+}
+registerProjectCatalog(catalogDeps)
+registerGraphFiles(catalogDeps)
+registerProjectFiles(catalogDeps)
+registerStudioFiles(catalogDeps)
+registerChatFiles(catalogDeps)
+setStudioProject(() => catalogDeps.getState())
+setRunHostProject(() => catalogDeps.getState())
+registerStudioIpc()
+registerChatIpc()
 // R13-02/R14-01: graph drags mutate position continuously — a full
 // serialize+fsync per mouse event starves the main process. Renderer saves are
 // accepted into memory immediately (retained for quit), but disk writes run
@@ -279,6 +258,7 @@ function createWindow(): BrowserWindow {
   }
 
   startRunHost(win)
+  startMemoryHost(win)
 
   return win
 }
@@ -300,7 +280,15 @@ void app.whenReady().then(() => {
 // quit-coordinator.ts (unit-tested: a second Cmd-Q during the reaping window
 // must not let Electron proceed — P1-R10-01).
 const quitCoordinator = createQuitCoordinator({
-  requestShutdown: requestRunHostShutdown,
+  requestShutdown: (done) => {
+    let left = 2
+    const step = (): void => {
+      left -= 1
+      if (left === 0) done()
+    }
+    requestRunHostShutdown(step)
+    requestMemoryHostShutdown(step)
+  },
   quitApp: () => app.quit(),
   flush: () => {
     // P8 review r13/r14: any coalesced (pending) write is flushed

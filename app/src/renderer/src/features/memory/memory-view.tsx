@@ -1,157 +1,266 @@
+import { useEffect, useState } from 'react'
 import { observer } from 'mobx-react-lite'
-import { memoryStore } from '@/stores/memory-store'
+import type { FactRowT, UnitRowT } from '@shared/contracts/memory'
+import { graphNote } from '@shared/memory/layout'
+import { providerNote, visibleProvider, type ProviderKind } from '@shared/memory/providers'
+import { countLabel } from '@shared/memory/search'
+import { MemCanvas } from './mem-canvas'
+import { memorySession } from './session'
+import { VirtualList } from './virtual-list'
 
-const Section = ({ title, children }: { title: string; children: React.ReactNode }) => (
-  <div className="rounded-xl border bg-panel p-3">
-    <div className="mb-2 text-[11px] uppercase tracking-[0.06em] text-muted-foreground">{title}</div>
-    {children}
-  </div>
-)
-
-/** Memory & Context screen (memory-context frame, P8): browse the memory
- *  service (spaces, recall, write path, dreaming) and the per-node context
- *  compiler preview with its budget breakdown. */
 export const MemoryView = observer(function MemoryView() {
-  const m = memoryStore
-
+  const session = memorySession
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="border-b px-3 py-2 text-[12px] font-semibold">
-        MEMORY SERVICE — <span className="font-mono text-[11px] text-muted-foreground">{m.serviceUrl} (V1)</span>
-      </div>
-      <div className="grid min-h-0 flex-1 grid-cols-2 gap-3 overflow-auto p-3">
-        {/* Left half — memory service */}
-        <div className="flex flex-col gap-3">
-          <Section title="Spaces">
-            <div className="flex flex-col gap-1 text-[12px]">
-              {m.spaces.map((s) => (
-                <div key={s.name} data-testid={`memory-space-${s.name.slice(1)}`} className="flex justify-between">
-                  <span className="font-mono">{s.name}</span>
-                  <span className="text-muted-foreground">{s.units.toLocaleString('en-US')} units</span>
-                </div>
-              ))}
-            </div>
-          </Section>
-          <Section title="Recall">
-            <div className="mb-2 flex gap-2">
-              {m.recallModes.map((mode) => (
-                <button
-                  key={mode}
-                  data-testid={`recall-mode-${mode}`}
-                  onClick={() => m.setRecallMode(mode)}
-                  className={`rounded-full border px-2 py-0.5 text-[10px] uppercase tracking-wide ${
-                    m.recallMode === mode ? 'border-accent-ink text-accent-ink' : 'text-muted-foreground'
-                  }`}
-                >
-                  {mode}
-                </button>
-              ))}
-            </div>
-            <p className="text-[11px] text-muted-foreground">ranking: blocks → units → conflicts marked.</p>
-            <p className="text-[11px] text-muted-foreground">projections: SQL truth · qdrant mirror · BM25 + dense.</p>
-          </Section>
-          <Section title="Write path">
-            <div className="flex items-center gap-1 text-[12px]">
-              {m.writePath.map((step, i) => (
-                <span key={step} className="flex items-center gap-1">
-                  {i > 0 && <span className="text-muted-foreground">→</span>}
-                  <span className="rounded border px-1.5 py-0.5">{step}</span>
-                </span>
-              ))}
-            </div>
-            <p className="mt-2 text-[11px] text-muted-foreground">1,204 runs captured · encrypted · redacted search</p>
-          </Section>
-          <Section title="Dreaming">
-            <p className="text-[12px]">{m.dreamProposals.length} proposals queued</p>
-            {m.dreamSummary.map((d) => (
-              <p key={d.kind} className="text-[11px] text-muted-foreground">
-                · {d.count} {d.kind}{d.count > 1 ? 's' : ''} — {d.detail}
-              </p>
-            ))}
-            <p className="text-[11px] text-muted-foreground">human review before promote</p>
-          </Section>
-          <div className="rounded-xl border border-status-green/40 bg-status-green/5 p-3 text-[12px]">
-            blocks — trusted caller context · applied before any recalled memory
-          </div>
-        </div>
+    <div data-testid="view-memory" className="flex h-full min-h-0 flex-col">
+      <header className="flex items-center gap-3 border-b border-border px-3 py-2">
+        <strong className="text-[13px]">Memory</strong>
+        <span data-testid="memory-status" className="text-[12px] text-muted-foreground">
+          {session.statusLine()}
+        </span>
+        <span className="flex-1" />
+        {session.connected ? (
+          <button type="button" data-testid="memory-disconnect" className="text-[12px]" onClick={() => void session.disconnect()}>
+            Disconnect
+          </button>
+        ) : null}
+      </header>
+      {session.connected ? <MemoryLive /> : <MemorySetup />}
+    </div>
+  )
+})
 
-        {/* Right half — context compiler */}
-        <div className="flex min-h-0 flex-col gap-3">
-          <div className="rounded-xl border bg-panel p-3">
-            <div className="text-[13px] font-semibold">Context compiler — node: {m.compiledNode}</div>
-            <div className="mt-1 inline-flex rounded-full border border-accent-ink px-2 py-0.5 text-[10px] uppercase tracking-wide text-accent-ink">
-              {m.compiledAgent}
-            </div>
-          </div>
-          <Section title="Spaces">
-            <div className="flex flex-wrap gap-1">
-              {m.spaces.map((s) => (
-                <span key={s.name} className="rounded-full border px-2 py-0.5 text-[10px]">
-                  {s.name}
-                </span>
-              ))}
-            </div>
-          </Section>
-          <Section title="Mode">
-            <div data-testid="memory-mode" className="flex gap-2">
-              {m.recallModes.map((mode) => (
-                <button
-                  key={mode}
-                  data-testid={`memory-mode-${mode}`}
-                  onClick={() => m.setRecallMode(mode)}
-                  className={`rounded-full border px-2 py-0.5 text-[10px] uppercase tracking-wide ${
-                    m.recallMode === mode ? 'border-accent-ink text-accent-ink' : 'text-muted-foreground'
-                  }`}
-                >
-                  {mode}
-                </button>
-              ))}
-            </div>
-          </Section>
-          <Section title={`Budget — total ${m.budget.toLocaleString('en-US')} tok`}>
-            <span data-testid="memory-budget-total">{m.budget.toLocaleString('en-US')} tok</span>
-            <div className="mb-2 mt-1 flex h-3 w-full overflow-hidden rounded-full">
-              {m.budgetBreakdown.map((b) => (
-                <div
-                  key={b.name}
-                  data-testid={`memory-budget-${b.name}`}
-                  style={{
-                    width: `${(b.tokens / m.budget) * 100}%`,
-                    background:
-                      b.name === 'blocks' ? 'var(--status-green)' : b.name === 'recall' ? 'var(--primary)' : b.name === 'upstream' ? 'var(--status-orange)' : 'var(--muted)',
-                  }}
-                />
-              ))}
-            </div>
-            <div className="flex flex-col gap-0.5 text-[11px] text-muted-foreground">
-              {m.budgetBreakdown.map((b) => (
-                <span key={b.name}>
-                  {b.name} {b.tokens.toLocaleString('en-US')} — {b.note}
-                </span>
-              ))}
-            </div>
-          </Section>
-          <Section title="Rules">
-            <div data-testid="memory-rules" className="font-mono text-[11px]">
-              {m.rules.map((r) => (
-                <div key={r}>· {r}</div>
-              ))}
-            </div>
-          </Section>
-          <Section title="Preview">
-            <div data-testid="memory-preview" className="font-mono text-[11px]">
-              {m.preview.map((u) => (
-                <div key={u.id}>
-                  [{u.id}] {u.text} {u.score !== 1 && u.score.toFixed ? u.score.toFixed(2) : ''}
-                </div>
-              ))}
-              <div className="mt-1 text-muted-foreground">
-                — {m.usedTokens.toLocaleString('en-US')} / {m.budget.toLocaleString('en-US')} tok · 0 conflicts
-              </div>
-            </div>
-          </Section>
-        </div>
+const MemorySetup = observer(function MemorySetup() {
+  const session = memorySession
+  return (
+    <div className="memory-setup">
+      <p>
+        Memory is part of this app. It needs an embedding model and a language model. Each one can be local or remote. The language model can also be a CLI. Connect both, and the facts, the memories, and the links between them are here.
+      </p>
+      <div className="memory-providers">
+        <ProviderCard kind="embed" title="Embeddings" />
+        <ProviderCard kind="llm" title="Language model" />
+      </div>
+      <div className="flex items-center gap-3">
+        <button
+          type="button"
+          data-testid="memory-connect"
+          className="rounded-md bg-primary px-3 py-1.5 text-[13px] text-primary-foreground disabled:opacity-45"
+          disabled={session.probing}
+          onClick={() => void session.connect()}
+        >
+          Connect
+        </button>
+        {session.error ? (
+          <span data-testid="memory-error" className="text-[12px] text-muted-foreground">
+            {session.error}
+          </span>
+        ) : null}
       </div>
     </div>
+  )
+})
+
+const ProviderCard = observer(function ProviderCard({ kind, title }: { kind: ProviderKind; title: string }) {
+  const box = kind === 'embed' ? memorySession.embed : memorySession.llm
+  const visible = visibleProvider(box)
+  const label = kind === 'embed' ? 'Embedding location' : 'Language model location'
+  return (
+    <section className="card">
+      <h3>{title}</h3>
+      <div className="seg" role="group" aria-label={label}>
+        <button type="button" data-testid={`${kind}-local`} aria-pressed={box.where === 'local'} onClick={() => memorySession.setWhere(kind, 'local')}>
+          Local
+        </button>
+        <button type="button" data-testid={`${kind}-remote`} aria-pressed={box.where === 'remote'} onClick={() => memorySession.setWhere(kind, 'remote')}>
+          Remote
+        </button>
+        {kind === 'llm' ? (
+          <button type="button" data-testid="llm-cli-mode" aria-pressed={box.where === 'cli'} onClick={() => memorySession.setWhere('llm', 'cli')}>
+            CLI
+          </button>
+        ) : null}
+      </div>
+      {box.where === 'cli' && kind === 'llm' ? (
+        <label>
+          CLI
+          <select
+            data-testid="llm-cli"
+            value={visible.endpoint === 'grok' ? 'grok' : 'droid'}
+            onChange={(event) => {
+              const endpoint = event.target.value
+              memorySession.setField('llm', 'endpoint', endpoint)
+              const model = memorySession.llm.cliModel ?? ''
+              if (endpoint === 'grok' && model === 'glm-5.3-flash') memorySession.setField('llm', 'model', '')
+              if (endpoint === 'droid' && model.trim() === '') memorySession.setField('llm', 'model', 'glm-5.3-flash')
+            }}
+          >
+            <option value="droid">droid</option>
+            <option value="grok">grok</option>
+          </select>
+        </label>
+      ) : (
+        <label>
+          Endpoint
+          <input
+            data-testid={`${kind}-endpoint`}
+            value={visible.endpoint}
+            spellCheck={false}
+            onChange={(event) => memorySession.setField(kind, 'endpoint', event.target.value)}
+          />
+        </label>
+      )}
+      <label>
+        Model
+        <input
+          data-testid={`${kind}-model`}
+          value={visible.model}
+          spellCheck={false}
+          onChange={(event) => memorySession.setField(kind, 'model', event.target.value)}
+        />
+      </label>
+      <p className="meta" data-testid={`${kind}-note`}>
+        {providerNote(kind, box.where)}
+      </p>
+    </section>
+  )
+})
+
+const MemoryLive = observer(function MemoryLive() {
+  const session = memorySession
+  const factQ = session.factQ
+  const memoryQ = session.memoryQ
+  const focusId = session.focusId
+  useEffect(() => {
+    void session.loadFacts(0, 64)
+  }, [session, factQ])
+  useEffect(() => {
+    void session.loadMemories(0, 64)
+  }, [session, memoryQ])
+  useEffect(() => {
+    void session.loadNeighborhood()
+  }, [session, focusId])
+
+  const graph = session.graph
+  const shown = graph?.nodes.length ?? 0
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <MemoryAsk />
+      <div className="memory-live">
+      <section className="mem-col">
+        <header className="mem-col-head">
+          <h3>Facts</h3>
+          <span className="meta" data-testid="fact-count">
+            {session.factsReady ? countLabel(session.factMatched, session.factTotal) : ''}
+          </span>
+        </header>
+        <input
+          data-testid="fact-search"
+          placeholder="Search facts"
+          spellCheck={false}
+          value={factQ}
+          onChange={(event) => session.setFactQuery(event.target.value)}
+        />
+        <VirtualList
+          count={session.factsReady ? session.factMatched : 0}
+          getRow={(index) => session.factRows.get(index)}
+          scrollKey={factQ}
+          testId="fact-scroll"
+          empty={session.factsReady ? 'Nothing matches.' : ''}
+          revealIndex={focusId ? session.factIndex(focusId) : -1}
+          onRange={(start, end) => void session.loadFacts(start, end - start + 1)}
+          renderRow={(row: FactRowT) => (
+            <button
+              type="button"
+              data-testid={`fact-row-${row.id}`}
+              className={`mem-item${row.state === 'closed' ? ' closed' : ''}${row.unitId === focusId ? ' on' : ''}`}
+              onClick={() => session.focus(row.unitId)}
+            >
+              <strong>
+                {row.subject} {row.predicate} {row.object}
+              </strong>
+              <span className="meta">
+                {row.unitId} · {row.state}
+              </span>
+            </button>
+          )}
+        />
+      </section>
+      <section className="mem-col">
+        <header className="mem-col-head">
+          <h3>Memories</h3>
+          <span className="meta" data-testid="memory-count">
+            {session.memoriesReady ? countLabel(session.memoryMatched, session.memoryTotal) : ''}
+          </span>
+        </header>
+        <input
+          data-testid="memory-search"
+          placeholder="Search memories"
+          spellCheck={false}
+          value={memoryQ}
+          onChange={(event) => session.setMemoryQuery(event.target.value)}
+        />
+        <VirtualList
+          count={session.memoriesReady ? session.memoryMatched : 0}
+          getRow={(index) => session.memoryRows.get(index)}
+          scrollKey={memoryQ}
+          testId="memory-scroll"
+          empty={session.memoriesReady ? 'Nothing matches.' : ''}
+          revealIndex={focusId ? session.memoryIndex(focusId) : -1}
+          onRange={(start, end) => void session.loadMemories(start, end - start + 1)}
+          renderRow={(row: UnitRowT) => (
+            <button
+              type="button"
+              data-testid={`memory-row-${row.id}`}
+              className={`mem-item${row.closed ? ' closed' : ''}${row.id === focusId ? ' on' : ''}`}
+              onClick={() => session.focus(row.id)}
+            >
+              <strong>
+                {row.id} · {row.kind}
+              </strong>
+              <span className="meta">{row.text}</span>
+            </button>
+          )}
+        />
+      </section>
+      <section className="mem-graph-col">
+        <header className="mem-col-head">
+          <h3>Connections</h3>
+          <span className="meta" data-testid="mem-graph-note">
+            {graph && focusId ? graphNote(shown, focusId, graph.clipped) : ''}
+          </span>
+        </header>
+        <MemCanvas nodes={graph?.nodes ?? []} edges={graph?.edges ?? []} onFocus={(id) => session.focus(id)} />
+      </section>
+      </div>
+    </div>
+  )
+})
+
+const MemoryAsk = observer(function MemoryAsk() {
+  const [text, setText] = useState('')
+  if (memorySession.llm.where !== 'cli') return null
+  return (
+    <form
+      className="flex items-center gap-2 border-b border-border px-3 py-2"
+      onSubmit={(event) => {
+        event.preventDefault()
+        void memorySession.ask(text)
+      }}
+    >
+      <input
+        data-testid="memory-ask"
+        className="min-w-0 flex-1"
+        value={text}
+        spellCheck={false}
+        placeholder="Ask"
+        onChange={(event) => setText(event.target.value)}
+      />
+      <button type="submit" data-testid="memory-ask-send" className="text-[12px]" disabled={memorySession.asking}>
+        Ask
+      </button>
+      <span data-testid="memory-answer" className="min-w-0 flex-1 text-[12px] text-muted-foreground">
+        {memorySession.answer}
+      </span>
+    </form>
   )
 })

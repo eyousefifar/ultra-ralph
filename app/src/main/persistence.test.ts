@@ -2,15 +2,66 @@ import { describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { loadState, saveState } from './persistence'
+import { Value } from '@sinclair/typebox/value'
+import { loadState, PersistedState, saveState } from './persistence'
+
+const provider = {
+  where: 'local' as const,
+  endpoint: 'http://127.0.0.1:11434',
+  model: 'embed',
+  remoteEndpoint: '',
+  remoteModel: '',
+}
 
 describe('persistence (inv.row18)', () => {
-  it('saves and loads state round-trip', () => {
+  it('round-trips a version-2 envelope and drops a version-1 save', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ultra-persist-'))
-    saveState(dir, { version: 1, skills: [{ id: 'skill-a' }], prompts: [] })
-    const loaded = loadState(dir)
-    expect(loaded?.version).toBe(1)
-    expect(loaded?.skills).toEqual([{ id: 'skill-a' }])
+    const envelope = {
+      version: 2 as const,
+      recentProjects: ['/tmp/proj'],
+      open: { projectPath: '/tmp/proj', graphFile: 'run.graph' },
+      memory: { embed: provider, llm: { ...provider, model: 'chat' } },
+      runs: {
+        '/tmp/proj/run.graph': [
+          {
+            id: 'run-abc',
+            graphPath: '/tmp/proj/run.graph',
+            transport: 'mock' as const,
+            phase: 'finished' as const,
+            startedAt: 1,
+            finishedAt: 2,
+            agents: [{ id: 'node-a', status: 'ok' as const, sentence: 'done' }],
+          },
+        ],
+      },
+    }
+    saveState(dir, envelope)
+    const written = JSON.parse(fs.readFileSync(path.join(dir, 'ultra-state.json'), 'utf8')) as unknown
+    expect(Value.Check(PersistedState, written)).toBe(true)
+    expect(loadState(dir)).toEqual(envelope)
+
+    const legacy = {
+      version: 1,
+      skills: [{ id: 'skill-a' }],
+      attachments: { 'node-a': [{ id: 'att' }] },
+      budgets: { 'node-a': 100 },
+      graph: { nodes: [{ id: 'node-old' }] },
+      prompts: [{ id: 'prompt-a' }],
+      retained: { runId: 'run-abc', summary: 'kept diff' },
+      projectPath: '/tmp/old',
+      recentProjects: ['/tmp/kept'],
+    }
+    saveState(dir, legacy)
+    const text = fs.readFileSync(path.join(dir, 'ultra-state.json'), 'utf8')
+    const again = JSON.parse(text) as Record<string, unknown>
+    expect(again.version).toBe(2)
+    expect(Value.Check(PersistedState, again)).toBe(true)
+    for (const key of ['skills', 'attachments', 'budgets', 'graph', 'prompts', 'retained', 'projectPath']) {
+      expect(again).not.toHaveProperty(key)
+    }
+    expect(text).not.toContain('skill-a')
+    expect(text).not.toContain('node-old')
+    expect(again.recentProjects).toEqual(['/tmp/kept'])
     fs.rmSync(dir, { recursive: true, force: true })
   })
 
@@ -35,7 +86,7 @@ describe('persistence (inv.row18)', () => {
 import { acceptRendererState } from './persistence'
 
 describe('acceptRendererState — failing writer at the IPC boundary (P8 review r12)', () => {
-  const state = { version: 1 as const, skills: [] }
+  const state = { version: 2 as const, recentProjects: [] as string[] }
 
   it('returns an outcome instead of throwing when the writer fails', () => {
     const outcome = acceptRendererState(state, {
@@ -64,8 +115,8 @@ describe('acceptRendererState — failing writer at the IPC boundary (P8 review 
 
   it('refuses non-conformant payloads without touching the writer', () => {
     const write = vi.fn()
-    const outcome = acceptRendererState({ version: 2, rogue: true }, {
-      isValid: (p) => (p as { version?: number }).version === 1,
+    const outcome = acceptRendererState({ version: 1, skills: [{ id: 'skill-a' }], rogue: true }, {
+      isValid: (p) => Value.Check(PersistedState, p),
       write,
     })
     expect(outcome.accepted).toBe(false)
@@ -126,18 +177,18 @@ describe('createCoalescingWriter — old-async vs new-sync ordering (P8 review r
       const writer = createCoalescingWriter((state) => written.push(state as unknown as { tag: string }), 250)
 
       // an async save lands in the debounce window (the OLD snapshot)
-      writer.schedule({ version: 1 as const, tag: 'old' } as unknown as PersistedStateT)
+      writer.schedule({ version: 2, recentProjects: ['/tmp/old'] })
 
       // the synchronous unload flush carries the NEW snapshot: schedule
       // replaces the pending one, flush writes immediately
-      writer.schedule({ version: 1 as const, tag: 'new' } as unknown as PersistedStateT)
+      writer.schedule({ version: 2, recentProjects: ['/tmp/new'] })
       writer.flush()
 
-      expect(written).toEqual([{ version: 1, tag: 'new' }])
+      expect(written).toEqual([{ version: 2, recentProjects: ['/tmp/new'] }])
 
       // the stale debounce timer must NOT fire a second, older write
       await vi.advanceTimersByTimeAsync(1_000)
-      expect(written).toEqual([{ version: 1, tag: 'new' }])
+      expect(written).toEqual([{ version: 2, recentProjects: ['/tmp/new'] }])
     } finally {
       vi.useRealTimers()
     }
@@ -150,7 +201,7 @@ describe('createCoalescingWriter — burst coalescing (P8 review r14)', () => {
     try {
       const written: PersistedStateT[] = []
       const writer = createCoalescingWriter((state) => written.push(state), 250)
-      const stateOf = (n: number) => ({ version: 1 as const, skills: [], budgets: { n: n } })
+      const stateOf = (n: number): PersistedStateT => ({ version: 2, recentProjects: [`/tmp/p${n}`] })
       for (let i = 1; i <= 20; i++) writer.schedule(stateOf(i))
       // nothing written before the debounce window elapses
       vi.advanceTimersByTime(249)
@@ -169,8 +220,8 @@ describe('createCoalescingWriter — burst coalescing (P8 review r14)', () => {
     try {
       const written: PersistedStateT[] = []
       const writer = createCoalescingWriter((state) => written.push(state), 250)
-      writer.schedule({ version: 1 as const })
-      writer.schedule({ version: 1 as const })
+      writer.schedule({ version: 2, recentProjects: [] })
+      writer.schedule({ version: 2, recentProjects: [] })
       writer.flush()
       expect(written).toHaveLength(1)
       // a second flush is a no-op — nothing pending

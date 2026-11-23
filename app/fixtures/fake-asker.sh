@@ -1,7 +1,5 @@
 #!/bin/bash
-# fake-asker.sh — blocks on a [y/n] question until the OPERATOR answers through
-# the real PTY path (the e2e drives it via the term.input dev hook). Proves
-# user keystrokes reach the harness and its answer flows back out.
+# Blocks on a [y/n] question until the operator answers through the PTY.
 printf '\x1b[?2004h'
 echo "FAKE-ASKER ready"
 if read -t 5 -r firstline; then
@@ -9,15 +7,13 @@ if read -t 5 -r firstline; then
 else
   printf 'no prompt received\n' > received-prompt.txt
 fi
+while read -t 1 -r _; do :; done
 echo "Proceed with the change? [y/n]"
-if read -t 20 -r answer; then
+if read -t 30 -r answer; then
   printf '%s\n' "$answer" > received-answer.txt
-  cat > ultra-output.md <<EOF
-fake asker output
-answer: $answer
-EOF
+  printf 'answer: %s\n' "$answer"
 else
-  printf 'no answer\n' > ultra-output.md
+  echo "no answer"
+  exit 1
 fi
-echo "@@ULTRA:DONE@@"
 exit 0

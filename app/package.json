@@ -11,7 +11,7 @@
   },
   "scripts": {
     "dev": "electron-vite dev",
-    "build": "electron-vite build && esbuild src/run-host/main.ts --bundle --platform=node --format=cjs --external:electron --external:@lydell/node-pty --outfile=out/main/run-host.cjs",
+    "build": "electron-vite build && esbuild src/run-host/main.ts --bundle --platform=node --format=cjs --external:electron --external:@lydell/node-pty --outfile=out/main/run-host.cjs && esbuild src/memory-host/main.ts --bundle --platform=node --format=cjs --external:electron --external:node:sqlite --outfile=out/main/memory-host.cjs",
     "typecheck": "npm run typecheck:node && npm run typecheck:web",
     "typecheck:node": "tsc --noEmit -p tsconfig.node.json --composite false",
     "typecheck:web": "tsc --noEmit -p tsconfig.web.json --composite false",
@@ -30,6 +30,7 @@
     "@codemirror/merge": "^6.12.2",
     "@codemirror/state": "^6.7.2",
     "@codemirror/view": "^6.43.11",
+    "@huggingface/transformers": "^4.3.2",
     "@lydell/node-pty": "^1.1.0",
     "@sinclair/typebox": "^0.34.52",
     "@tanstack/react-virtual": "^3.14.10",

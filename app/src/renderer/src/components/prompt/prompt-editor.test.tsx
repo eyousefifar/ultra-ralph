@@ -27,4 +27,18 @@ describe('PromptEditor (CodeMirror lifecycle, P6 review r4)', () => {
     const view = EditorView.findFromDOM(host) as EditorView
     expect(view.state.doc.toString()).toBe('version eight')
   })
+
+  it('the read-only compartment flips editable without destroying the view', () => {
+    const { rerender } = render(<PromptEditor text="draft text" readOnly />)
+    const host = document.querySelector<HTMLElement>('[data-testid="prompt-editor"]')!
+    const view = EditorView.findFromDOM(host) as EditorView
+    expect(view.state.facet(EditorState.readOnly)).toBe(true)
+    expect(view.contentDOM.getAttribute('contenteditable')).toBe('false')
+    rerender(<PromptEditor text="draft text" readOnly={false} />)
+    const again = EditorView.findFromDOM(host) as EditorView
+    expect(again).toBe(view)
+    expect(again.state.facet(EditorState.readOnly)).toBe(false)
+    expect(again.state.facet(EditorView.editable)).toBe(true)
+    expect(again.contentDOM.getAttribute('contenteditable')).toBe('true')
+  })
 })

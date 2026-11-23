@@ -1,11 +1,11 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import type { Page } from '@playwright/test'
 import { test, expect, _electron, electronExecutable, MAIN_ENTRY, launchEnv } from './fixtures'
 
-// P8 persistence (inv.row18): skills, graphs and budgets survive relaunch — and
-// the quit flush can never corrupt good state with a stale temp file (P8
-// review r2).
+// The project `.graph` file is the canvas. Prefs keep run summaries, not the graph,
+// and not budgets. A truncated temp file must not replace a good prefs file.
 
 function launchWith(userData: string) {
   return _electron.launch({
@@ -15,230 +15,145 @@ function launchWith(userData: string) {
   })
 }
 
-test('skills, graph and budgets survive an immediate relaunch with the same userData', async () => {
+async function setProject(win: Page, dir: string): Promise<void> {
+  await win.evaluate((project) => {
+    ;(window as unknown as { __ultraTest?: { setProjectPath(dir: string): void } }).__ultraTest?.setProjectPath(project)
+  }, dir)
+}
+
+async function loadCanvas(win: Page, graph: unknown): Promise<void> {
+  await win.evaluate((payload) => {
+    ;(window as unknown as { __ultraTest?: { loadCanvasGraph(graph: unknown): void } }).__ultraTest?.loadCanvasGraph(payload)
+  }, graph)
+}
+
+async function confirmMock(win: Page): Promise<void> {
+  await win.getByTestId('run-button').click()
+  await expect(win.getByTestId('run-review')).toBeVisible()
+  await win.getByTestId('run-review-approve').check()
+  await win.getByTestId('run-review-confirm').click()
+}
+
+const finished = (win: Page) =>
+  win.evaluate(
+    () =>
+      (window as unknown as { __ultraTest?: { stats(): { finished?: boolean } } }).__ultraTest?.stats()?.finished === true,
+  )
+
+test('a project graph and its run summary survive an immediate relaunch', async () => {
   test.setTimeout(60_000)
   const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'ultra-relaunch-'))
+  const project = fs.mkdtempSync(path.join(os.tmpdir(), 'ultra-project-'))
+  const graphFile = path.join(project, 'run.graph')
+  const stateFile = path.join(userData, 'ultra-state.json')
 
-  // ─── first launch: create a skill, author a graph, set a budget ───
   const app1 = await launchWith(userData)
   const win1 = await app1.firstWindow()
   await win1.waitForLoadState('domcontentloaded')
-  await win1.getByTestId('tab-forge').click()
-  await win1.getByTestId('library-skill-name').fill('persisted skill')
-  await win1.getByTestId('library-skill-content').fill('persisted body content')
-  await win1.getByTestId('library-add').click()
-  await expect(win1.getByTestId('library-skill-skill-persisted-skill')).toBeVisible()
-  await win1.evaluate((g) => {
-    ;(window as unknown as { __ultraTest?: { loadCanvasGraph(graph: unknown): void } }).__ultraTest?.loadCanvasGraph(g)
-  }, {
+  await setProject(win1, project)
+  await loadCanvas(win1, {
     nodes: [
-      { id: 'node-persist-a', kind: 'agent', agent: 'zcode', label: 'Persist A', position: { x: 80, y: 220 }, inputs: [], output: { id: 'pa-out', kind: 'json' } },
-      { id: 'node-persist-b', kind: 'agent', agent: 'codex', label: 'Persist B', position: { x: 400, y: 220 }, inputs: [], output: { id: 'pb-out', kind: 'json' } },
+      { id: 'node-persist-a', kind: 'agent', agent: 'zcode', label: 'Persist A', md: 'a.md', purpose: 'A.', position: { x: 80, y: 220 } },
+      { id: 'node-persist-b', kind: 'agent', agent: 'codex', label: 'Persist B', md: 'b.md', purpose: 'B.', position: { x: 400, y: 220 } },
     ],
     edges: [],
   })
-  await win1.evaluate(() => {
-    ;(
-      window as unknown as { __ultraTest?: { setBudget(nodeId: string, tokens: number): void } }
-    ).__ultraTest?.setBudget('node-persist-a', 4321)
-  })
-
-  // NO settle wait: the watcher saves on change and the quit flush must hold —
-  // the state file carries the budget edit as soon as it exists at all.
-  const stateFile = path.join(userData, 'ultra-state.json')
-  await expect.poll(() => fs.existsSync(stateFile), { timeout: 10_000 }).toBe(true)
+  await confirmMock(win1)
+  await expect.poll(() => finished(win1), { timeout: 20_000 }).toBe(true)
+  await expect.poll(() => fs.existsSync(graphFile), { timeout: 10_000 }).toBe(true)
   await expect
     .poll(() => {
       try {
-        return (JSON.parse(fs.readFileSync(stateFile, 'utf8')) as { budgets?: Record<string, number> }).budgets?.['node-persist-a']
+        const state = JSON.parse(fs.readFileSync(stateFile, 'utf8')) as { runs?: Record<string, Array<{ phase?: string; transport?: string }>> }
+        return Object.values(state.runs ?? {}).some((list) => list.some((row) => row.phase === 'finished' && row.transport === 'mock'))
       } catch {
-        return undefined
+        return false
       }
-    })
-    .toBe(4321)
-
-  // settle a mock run so the persisted history carries a completed run
-  await win1.getByTestId('tab-timeline').click()
-  await win1.getByTestId('run-button').click()
-  await win1.getByTestId('run-review-confirm').click()
-  const runId1 = await win1.evaluate(
-    () =>
-      new Promise<string | null>((resolve) => {
-        const deadline = Date.now() + 15_000
-        const poll = (): void => {
-          const st = (
-            window as unknown as { __ultraTest?: { stats(): { finished?: boolean; currentRunId?: string | null } } }
-          ).__ultraTest?.stats()
-          if (st?.finished && st.currentRunId) return resolve(st.currentRunId)
-          if (Date.now() > deadline) return resolve(null)
-          setTimeout(poll, 200)
-        }
-        poll()
-      }),
-  )
-  expect(runId1).toMatch(/^run-/)
-
-  // bump the authored graph version so the relaunch must carry it forward
-  await win1.getByTestId('tab-graph').click()
-  await win1.evaluate(() => {
-    ;(
-      window as unknown as { __ultraTest?: { bumpGraphVersion(): number } }
-    ).__ultraTest?.bumpGraphVersion()
-  })
+    }, { timeout: 10_000 })
+    .toBe(true)
+  const onDisk = JSON.parse(fs.readFileSync(graphFile, 'utf8')) as { nodes?: Array<{ id?: string }> }
+  expect(onDisk.nodes?.map((node) => node.id).sort()).toEqual(['node-persist-a', 'node-persist-b'])
   await app1.close()
 
-  // ─── second launch: same userData, everything must come back ───
   const app2 = await launchWith(userData)
   const win2 = await app2.firstWindow()
   await win2.waitForLoadState('domcontentloaded')
-  await win2.getByTestId('tab-forge').click()
-  await expect(win2.getByTestId('library-skill-skill-persisted-skill')).toBeVisible()
-  const budgetOf = (): Promise<number | undefined> =>
-    win2.evaluate(
+  await expect
+    .poll(
       () =>
-        (
-          window as unknown as { __ultraTest?: { budgetFor(nodeId: string): number } }
-        ).__ultraTest?.budgetFor('node-persist-a'),
+        win2.evaluate(
+          () => (window as unknown as { __ultraTest?: { canvasNodeCount(): number } }).__ultraTest?.canvasNodeCount(),
+        ),
+      { timeout: 10_000 },
     )
-  await expect.poll(budgetOf, { timeout: 10_000 }).toBe(4321)
-  expect(
-    await win2.evaluate(
-      () => (window as unknown as { __ultraTest?: { canvasNodeCount(): number } }).__ultraTest?.canvasNodeCount(),
-    ),
-  ).toBe(2)
-
-  // the settled run history came back with everything else (inv.row18)
-  await win2.getByTestId('tab-timeline').click()
-  await expect(win2.getByTestId(`run-history-${runId1}`)).toContainText('ok')
-
-  // the authored version did NOT regress across the relaunch (P8 review r4)
-  expect(
-    await win2.evaluate(
-      () => (window as unknown as { __ultraTest?: { graphVersion(): number } }).__ultraTest?.graphVersion(),
-    ),
-  ).toBeGreaterThan(7)
-
+    .toBe(2)
+  const again = JSON.parse(fs.readFileSync(stateFile, 'utf8')) as { runs?: Record<string, unknown[]> }
+  expect(Object.values(again.runs ?? {}).some((list) => list.length > 0)).toBe(true)
   await app2.close()
   fs.rmSync(userData, { recursive: true, force: true })
+  fs.rmSync(project, { recursive: true, force: true })
 })
 
-test('a field-map edge mapping survives an immediate relaunch with the same userData', async () => {
+test('an unlabeled canvas edge survives an immediate relaunch in the project graph file', async () => {
   test.setTimeout(60_000)
-  const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'ultra-fieldmap-relaunch-'))
-  const stateFile = path.join(userData, 'ultra-state.json')
+  const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'ultra-edge-relaunch-'))
+  const project = fs.mkdtempSync(path.join(os.tmpdir(), 'ultra-project-'))
+  const graphFile = path.join(project, 'run.graph')
 
-  const fieldMapGraph = {
-    nodes: [
-      { id: 'node-map-a', kind: 'agent', agent: 'zcode', label: 'Map A', position: { x: 80, y: 220 }, inputs: [], output: { id: 'ma-out', kind: 'json' } },
-      { id: 'node-map-b', kind: 'agent', agent: 'codex', label: 'Map B', position: { x: 400, y: 220 }, inputs: [{ id: 'mb-in', kind: 'json' }], output: { id: 'mb-out', kind: 'json' } },
-    ],
-    edges: [
-      {
-        id: 'edge-field-map',
-        source: 'node-map-a',
-        sourcePort: 'ma-out',
-        target: 'node-map-b',
-        targetPort: 'mb-in',
-        kind: 'field-map',
-        onTheWire: 'json → json',
-        runStatus: 'idle',
-        fieldMap: { summary: 'body' },
-      },
-    ],
-  }
-
-  const fieldMapSummaryOnDisk = (): string | undefined => {
-    try {
-      const state = JSON.parse(fs.readFileSync(stateFile, 'utf8')) as {
-        graph?: { edges?: Array<{ kind?: string; fieldMap?: { summary?: string } }> }
-      }
-      return state.graph?.edges?.find((e) => e.kind === 'field-map')?.fieldMap?.summary
-    } catch {
-      return undefined
-    }
-  }
-
-  // ─── first launch: author a two-node graph with a field-map edge ───
   const app1 = await launchWith(userData)
   const win1 = await app1.firstWindow()
   await win1.waitForLoadState('domcontentloaded')
-  await win1.getByTestId('tab-graph').click()
-  await win1.evaluate((g) => {
-    ;(window as unknown as { __ultraTest?: { loadCanvasGraph(graph: unknown): void } }).__ultraTest?.loadCanvasGraph(g)
-  }, fieldMapGraph)
-
-  // poll the file — in-memory load is not enough; the mapping must hit disk
-  await expect.poll(fieldMapSummaryOnDisk, { timeout: 10_000 }).toBe('body')
-  await app1.close()
-
-  // ─── second launch: same userData, the mapping must come back ───
-  const app2 = await launchWith(userData)
-  const win2 = await app2.firstWindow()
-  await win2.waitForLoadState('domcontentloaded')
-  await win2.getByTestId('tab-graph').click()
-  await expect.poll(
-    () =>
-      win2.evaluate(
-        () =>
-          (
-            window as unknown as {
-              __ultraTest?: { persistenceState(): { hydrated?: boolean } }
-            }
-          ).__ultraTest?.persistenceState()?.hydrated,
-      ),
-    { timeout: 10_000 },
-  ).toBe(true)
-  expect(
-    await win2.evaluate(
-      () => (window as unknown as { __ultraTest?: { canvasNodeCount(): number } }).__ultraTest?.canvasNodeCount(),
-    ),
-  ).toBe(2)
-
-  // Force a post-restore serialize (exportGraph + live fieldMap overlay) so
-  // the next disk snapshot is the live store, not the pre-relaunch file.
-  const expectedVersion = await win2.evaluate(() => {
-    const api = (
-      window as unknown as { __ultraTest?: { bumpGraphVersion(): void; graphVersion(): number } }
-    ).__ultraTest
-    api?.bumpGraphVersion()
-    return api?.graphVersion() ?? 0
+  await setProject(win1, project)
+  await loadCanvas(win1, {
+    nodes: [
+      { id: 'node-map-a', kind: 'agent', agent: 'zcode', label: 'Map A', md: 'a.md', purpose: 'A.', position: { x: 80, y: 220 } },
+      { id: 'node-map-b', kind: 'agent', agent: 'codex', label: 'Map B', md: 'b.md', purpose: 'B.', position: { x: 400, y: 220 } },
+    ],
+    edges: [
+      {
+        id: 'edge-map',
+        source: 'node-map-a',
+        target: 'node-map-b',
+        kind: 'field-map',
+        fieldMap: { summary: 'body' },
+      },
+    ],
   })
+  await confirmMock(win1)
   await expect
     .poll(() => {
       try {
-        const state = JSON.parse(fs.readFileSync(stateFile, 'utf8')) as {
-          graph?: { authoredVersion?: number; edges?: Array<{ kind?: string; fieldMap?: { summary?: string } }> }
+        const graph = JSON.parse(fs.readFileSync(graphFile, 'utf8')) as {
+          edges?: Array<{ id?: string; source?: string; target?: string; kind?: string; fieldMap?: unknown }>
         }
-        if (state.graph?.authoredVersion !== expectedVersion) return undefined
-        return state.graph.edges?.find((e) => e.kind === 'field-map')?.fieldMap?.summary
+        const edge = graph.edges?.find((item) => item.id === 'edge-map')
+        if (!edge || edge.kind !== undefined || edge.fieldMap !== undefined) return undefined
+        return `${edge.source}>${edge.target}`
       } catch {
         return undefined
       }
-    }, { timeout: 10_000 })
-    .toBe('body')
+    }, { timeout: 15_000 })
+    .toBe('node-map-a>node-map-b')
+  expect(fs.readFileSync(graphFile, 'utf8')).not.toContain('fieldMap')
+  await app1.close()
 
-  const restoredSummary = await win2.evaluate(async () => {
-    type EdgeSnap = { kind?: string; fieldMap?: { summary?: string } }
-    const api = (
-      window as unknown as { __ultraTest?: { exportGraph?: () => { edges?: EdgeSnap[] } } }
-    ).__ultraTest
-    const fromExport = api?.exportGraph?.()?.edges?.find((e) => e.kind === 'field-map')?.fieldMap?.summary
-    if (fromExport) return fromExport
-    const loaded = (await (
-      window as unknown as {
-        ultra: { state: { load(): Promise<{ graph?: { edges?: EdgeSnap[] } }> } }
-      }
-    ).ultra.state.load())
-    return loaded?.graph?.edges?.find((e) => e.kind === 'field-map')?.fieldMap?.summary
+  const app2 = await launchWith(userData)
+  const win2 = await app2.firstWindow()
+  await win2.waitForLoadState('domcontentloaded')
+  await win2.getByTestId('rail-graph').click()
+  await expect(win2.locator('.react-flow__edge')).toHaveCount(1)
+  await expect(win2.getByTestId('edge-label')).toHaveCount(0)
+  const restored = JSON.parse(fs.readFileSync(graphFile, 'utf8')) as {
+    edges?: Array<{ id?: string; source?: string; target?: string }>
+  }
+  expect(restored.edges?.find((edge) => edge.id === 'edge-map')).toEqual({
+    id: 'edge-map',
+    source: 'node-map-a',
+    target: 'node-map-b',
   })
-  expect(restoredSummary).toBe('body')
-
-  await expect(win2.getByTestId('edge-label')).toHaveText('field-map')
-  await win2.locator('.react-flow__edge').click()
-  await expect(win2.getByTestId('inspector-type')).toHaveText('field-map')
-
   await app2.close()
   fs.rmSync(userData, { recursive: true, force: true })
+  fs.rmSync(project, { recursive: true, force: true })
 })
 
 test('a stale temp file can never end up as the persisted state', async () => {

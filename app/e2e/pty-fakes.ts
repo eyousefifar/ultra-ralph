@@ -2,16 +2,14 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 /**
- * PTY harness fakes for e2e (docs/platform/pty-engine.md §6): deterministic
- * bash scripts spoken to through a REAL pty. CI never talks to real agents.
- * Every fake enables bracketed paste like a real TUI, consumes the dispatched
- * prompt's first line, and writes the output-protocol payload the driver
- * requires (ultra-output.md) before completing.
+ * PTY harness fakes for e2e. Deterministic bash scripts spoken to through a
+ * real pty. Each one enables bracketed paste, records the pasted prompt, and
+ * exits. Completion is the process exit.
  */
 
 export const BASH = '/bin/bash'
 
-/** Completes via the driver's sentinel after writing a marker payload. */
+/** Prints a marker, records the prompt, and exits 0. */
 export function writeFakeWorker(dir: string, name: string, marker: string): string {
   const script = path.join(dir, name)
   fs.writeFileSync(
@@ -23,12 +21,12 @@ for _ in 1 2 3; do printf '\\rworking'; sleep 0.1; done
 printf '\\r\\n'
 if read -t 5 -r firstline; then
   printf '%s\\n' "$firstline" > received-prompt.txt
-  printf '${marker}\\ndispatched: %s\\n' "$firstline" > ultra-output.md
+  printf 'dispatched: %s\\n' "$firstline"
 else
-  printf '${marker}\\nno prompt\\n' > ultra-output.md
+  echo "no prompt"
+  exit 1
 fi
 echo "${marker} done"
-echo "@@ULTRA:DONE@@"
 exit 0
 `,
     { mode: 0o755 },
@@ -49,17 +47,14 @@ if read -t 5 -r firstline; then
 else
   printf 'no prompt\\n' > received-prompt.txt
 fi
-# drain the rest of the paste: a real TUI consumes the paste as ONE event,
-# but this line-based fake would otherwise "answer" with the next pasted line
-# (integer timeout only: macOS /bin/bash is 3.2)
 while read -t 1 -r _; do :; done
 echo "Proceed with the change? [y/n]"
 if read -t 30 -r answer; then
-  printf '${marker}\\nanswer: %s\\n' "$answer" > ultra-output.md
+  printf 'answer: %s\\n' "$answer"
 else
-  printf '${marker}\\nno answer\\n' > ultra-output.md
+  echo "no answer"
+  exit 1
 fi
-echo "@@ULTRA:DONE@@"
 exit 0
 `,
     { mode: 0o755 },
@@ -67,9 +62,9 @@ exit 0
   return script
 }
 
-/** Workspace-introspecting fake: reports skill materialization + isolation.
- *  `expects` rides as argv[1] ('yes' = the skill must be present). */
-export function writeFakeSkillProbe(dir: string, name: string, _expects: 'yes' | 'no'): string {
+/** Reports a verdict on stdout, then exits. `expects` rides as argv[1]. */
+export function writeFakeSkillProbe(dir: string, name: string, expects: 'yes' | 'no'): string {
+  void expects
   const script = path.join(dir, name)
   fs.writeFileSync(
     script,
@@ -88,9 +83,7 @@ siblings=$(ls .. | grep -c '^w-' || true)
 [ "$siblings" -ne 1 ] && leaked=1
 if [ "$expects" = "yes" ]; then verdict="skill-file-present"; [ "$present" -eq 0 ] && verdict="skill-file-MISSING"
 else verdict="isolation-ok"; [ "$leaked" -eq 1 ] && verdict="isolation-LEAK"; fi
-printf 'probe: %s\\n' "$verdict" > ultra-output.md
 echo "$verdict"
-echo "@@ULTRA:DONE@@"
 exit 0
 `,
     { mode: 0o755 },
@@ -98,7 +91,7 @@ exit 0
   return script
 }
 
-/** A harness that never finishes on its own (cancel/kill and round-trip tests). */
+/** A harness that never finishes on its own (cancel and round-trip tests). */
 export function writeFakeSlow(dir: string, name: string, marker: string): string {
   const script = path.join(dir, name)
   fs.writeFileSync(
@@ -108,6 +101,33 @@ printf '\\x1b[?2004h'
 echo "FAKE ${marker} ready"
 sleep 60
 exit 0
+`,
+    { mode: 0o755 },
+  )
+  return script
+}
+
+/** Stays up until the operator writes /exit, then exits 0. */
+export function writeFakeUntilExit(dir: string, name: string, marker: string): string {
+  const script = path.join(dir, name)
+  fs.writeFileSync(
+    script,
+    `#!/bin/bash
+printf '\\x1b[?2004h'
+echo "FAKE ${marker} ready"
+if read -t 8 -r firstline; then
+  printf '%s\\n' "$firstline" > received-prompt.txt
+  case "$firstline" in
+    */exit*) echo "${marker} done"; exit 0 ;;
+  esac
+fi
+echo "${marker} waiting"
+while read -r line; do
+  case "$line" in
+    */exit*) echo "${marker} done"; exit 0 ;;
+  esac
+done
+exit 1
 `,
     { mode: 0o755 },
   )

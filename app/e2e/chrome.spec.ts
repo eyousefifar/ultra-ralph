@@ -1,8 +1,6 @@
-import { PNG } from 'pngjs'
-import { inkOccupancy } from './visual-metrics'
 import { test, expect } from './fixtures'
 
-const TAB_IDS = ['graph', 'timeline', 'forge', 'studio', 'memory'] as const
+const RAIL_IDS = ['graph', 'timeline', 'execution', 'studio', 'memory'] as const
 
 // Invisible-ink regression guard (P1 re-review rounds 2–3): a control whose ink
 // disappeared — muted out, transparent, hidden, or SVG stroke dropped — must fail
@@ -10,23 +8,6 @@ const TAB_IDS = ['graph', 'timeline', 'forge', 'studio', 'memory'] as const
 // host's paint nodes (leaf text + SVG stroke/fill), composites each against the
 // effective background with accumulated opacity, and reports the best contrast.
 test('every chrome control paints visible ink in every state and theme', async ({ app, win }) => {
-  // Baseline rendered-ink occupancy per rail item, measured in the default (Graph)
-  // state; every other active state must retain ≥ 60% of it in a bar-excluded window
-  // (x 6..56 — the accent bar at x 0..4 must not mask glyph loss).
-  const glyphBaseline = new Map<string, number>()
-  const glyphWindowOccupancy = async (itemId: (typeof TAB_IDS)[number]) => {
-    const shot = PNG.sync.read(await win.screenshot({ animations: 'disabled' }))
-    const scale = shot.width / 1680
-    const center = 87 + TAB_IDS.indexOf(itemId) * 50
-    const x = Math.round(6 * scale)
-    const y = Math.round((center - 25) * scale)
-    const w = Math.round(50 * scale)
-    const h = Math.round(50 * scale)
-    const crop = new PNG({ width: w, height: h })
-    PNG.bitblt(shot, crop, x, y, w, h, 0, 0)
-    return inkOccupancy(crop)
-  }
-
   const paintInfo = (testId: string) =>
     win.evaluate((id) => {
       const host = document.querySelector<HTMLElement>(`[data-testid="${id}"]`)
@@ -80,15 +61,11 @@ test('every chrome control paints visible ink in every state and theme', async (
 
     // every surface must paint correctly WHILE it is the active one: active-only
     // regressions (e.g. hiding the active rail glyph) otherwise escape (round 10)
-    for (const surface of TAB_IDS) {
-      await win.getByTestId(`tab-${surface}`).click()
-      await expect(win.getByTestId(`tab-${surface}`)).toHaveAttribute('aria-selected', 'true')
+    for (const surface of RAIL_IDS) {
+      await win.getByTestId(`rail-${surface}`).click()
+      await expect(win.getByTestId(`rail-${surface}`)).toHaveAttribute('aria-current', 'true')
 
-      for (const id of TAB_IDS) {
-        const tab = await paintInfo(`tab-${id}`)
-        expect(tab.contrast, `${theme}/${surface} tab-${id} ink is invisible`).toBeGreaterThanOrEqual(60)
-        expect(tab.width, `${theme}/${surface} tab-${id} collapsed`).toBeGreaterThanOrEqual(20)
-        expect(tab.height, `${theme}/${surface} tab-${id} collapsed`).toBeGreaterThanOrEqual(14)
+      for (const id of RAIL_IDS) {
         const rail = await paintInfo(`rail-${id}`)
         expect(rail.contrast, `${theme}/${surface} rail-${id} glyph is invisible`).toBeGreaterThanOrEqual(60)
         expect(rail.width, `${theme}/${surface} rail-${id} collapsed`).toBeGreaterThanOrEqual(24)
@@ -100,36 +77,22 @@ test('every chrome control paints visible ink in every state and theme', async (
       const accentDelta = async (activeId: string, neighborId: string) =>
         await win.evaluate(([activeId2, neighborId2]) => {
           const parse = (el: HTMLElement | null) => (el ? (getComputedStyle(el).color.match(/\d+/g) ?? []).slice(0, 3).map(Number) : [0, 0, 0])
-          const active = parse(document.querySelector(`[data-testid="tab-${activeId2}"]`))
-          const inactive = parse(document.querySelector(`[data-testid="tab-${neighborId2}"]`))
+          const active = parse(document.querySelector(`[data-testid="rail-${activeId2}"]`))
+          const inactive = parse(document.querySelector(`[data-testid="rail-${neighborId2}"]`))
           return Math.max(Math.abs(active[0] - inactive[0]), Math.abs(active[1] - inactive[1]), Math.abs(active[2] - inactive[2]))
         }, [activeId, neighborId])
       await expect
-        .poll(() => accentDelta(surface, TAB_IDS[(TAB_IDS.indexOf(surface) + 1) % TAB_IDS.length]))
+        .poll(() => accentDelta(surface, RAIL_IDS[(RAIL_IDS.indexOf(surface) + 1) % RAIL_IDS.length]))
         .toBeGreaterThanOrEqual(40)
 
       // state-independent chrome is re-checked in every state: a CSS rule conditioned
       // on the active surface would otherwise evade a check that runs only once
-      // (P1 re-review rounds 10–12)
-      const readout = await paintInfo('readout')
-      expect(readout.contrast, `${theme}/${surface} readout ink is invisible`).toBeGreaterThanOrEqual(60)
-      expect(readout.width, `${theme}/${surface} readout collapsed`).toBeGreaterThanOrEqual(40)
-      for (const part of ['readout-tokens', 'readout-sep', 'readout-cost', 'titlebar-logo', 'titlebar-name', 'titlebar-filename']) {
+      for (const part of ['titlebar-logo', 'titlebar-name', 'titlebar-filename']) {
         const span = await paintInfo(part)
         expect(span.contrast, `${theme}/${surface} ${part} ink is invisible`).toBeGreaterThanOrEqual(60)
-        if (part !== 'readout-sep') {
-          expect(span.width, `${theme}/${surface} ${part} collapsed`).toBeGreaterThanOrEqual(14)
-          expect(span.height, `${theme}/${surface} ${part} collapsed`).toBeGreaterThanOrEqual(12)
-        }
+        expect(span.width, `${theme}/${surface} ${part} collapsed`).toBeGreaterThanOrEqual(14)
+        expect(span.height, `${theme}/${surface} ${part} collapsed`).toBeGreaterThanOrEqual(12)
       }
-      // sibling occlusion guard: token readout sits left of the cost readout, no overlap
-      const spanRects = await win.evaluate(() =>
-        ['readout-tokens', 'readout-cost'].map((id) => {
-          const rect = document.querySelector(`[data-testid="${id}"]`)?.getBoundingClientRect()
-          return { x: rect?.x ?? 0, right: rect?.right ?? 0 }
-        }),
-      )
-      expect(spanRects[1].x, `${theme}/${surface} readout spans overlap or are out of order`).toBeGreaterThanOrEqual(spanRects[0].right - 1)
 
       // appearance options paint real ink while SELECTED too (P1 re-review round 13):
       // selected-only hiding of an option must fail the paint gate
@@ -147,7 +110,7 @@ test('every chrome control paints visible ink in every state and theme', async (
 
       // rendered glyph geometry + occupancy in THIS active state: a state-conditional
       // `svg { transform: scale(0) }` (round 11) has a zero rect / collapsed ink here
-      for (const id of TAB_IDS) {
+      for (const id of RAIL_IDS) {
         const svgRect = await win.evaluate((id) => {
           const rect = document.querySelector(`[data-testid="rail-${id}"] svg`)?.getBoundingClientRect()
           return { w: rect?.width ?? 0, h: rect?.height ?? 0 }
@@ -155,29 +118,18 @@ test('every chrome control paints visible ink in every state and theme', async (
         expect(svgRect.w, `${theme}/${surface} rail-${id} glyph collapsed`).toBeGreaterThanOrEqual(12)
         expect(svgRect.h, `${theme}/${surface} rail-${id} glyph collapsed`).toBeGreaterThanOrEqual(12)
       }
-      const occupancy = await glyphWindowOccupancy(surface)
-      if (surface === 'graph') {
-        // default pass: record every item's rendered-ink baseline (all glyphs visible)
-        for (const id of TAB_IDS) glyphBaseline.set(id, await glyphWindowOccupancy(id))
-      } else {
-        const baseline = glyphBaseline.get(surface) ?? 0
-        expect(
-          occupancy,
-          `${theme}/${surface}: active glyph rendered ink collapsed`,
-        ).toBeGreaterThanOrEqual(baseline * 0.6)
-      }
     }
   }
 })
 
-test('titlebar carries the five tabs, the token readout slot, and the Run button', async ({ win }) => {
+test('titlebar is 52px, drags, and offers Search, theme, and Run', async ({ win }) => {
   const titlebar = win.getByTestId('titlebar')
   await expect(titlebar).toBeVisible()
-  for (const id of TAB_IDS) {
-    await expect(win.getByTestId(`tab-${id}`)).toBeVisible()
-  }
-  await expect(win.getByTestId('readout')).toHaveText('0 tok · $0.00')
-  await expect(win.getByTestId('run-button')).toHaveText('Run ▶')
+  await expect(win.getByTestId('titlebar-filename')).toHaveText('No graph')
+  await expect(win.getByTestId('search-button')).toBeVisible()
+  await expect(win.getByRole('tablist')).toHaveCount(0)
+  await expect(win.getByTestId('readout')).toHaveCount(0)
+  await expect(win.getByTestId('run-button')).toHaveText('Run')
   // enabled in mock/test mode: the harness drives the scripted graph (P2)
   await expect(win.getByTestId('run-button')).toBeEnabled()
 
@@ -198,17 +150,18 @@ test('titlebar carries the five tabs, the token readout slot, and the Run button
 test('icon rail mirrors the active surface', async ({ win }) => {
   await expect(win.getByTestId('icon-rail')).toBeVisible()
   const railBox = await win.getByTestId('icon-rail').boundingBox()
-  expect(railBox?.width).toBeGreaterThanOrEqual(54)
-  expect(railBox?.width).toBeLessThanOrEqual(58)
+  expect(railBox?.width).toBeGreaterThanOrEqual(62)
+  expect(railBox?.width).toBeLessThanOrEqual(66)
 
-  for (const id of TAB_IDS) {
+  for (const id of RAIL_IDS) {
     await expect(win.getByTestId(`rail-${id}`)).toBeVisible()
   }
+  await expect(win.getByTestId('rail-forge')).toHaveCount(0)
+  await expect(win.getByTestId('rail-system')).toHaveCount(0)
 
-  await win.getByTestId('rail-forge').click()
-  await expect(win.getByTestId('rail-forge')).toHaveAttribute('aria-current', 'true')
-  await expect(win.getByTestId('tab-forge')).toHaveAttribute('aria-selected', 'true')
-  await expect(win.getByTestId('tab-panel')).toContainText('Forge')
+  await win.getByTestId('rail-studio').click()
+  await expect(win.getByTestId('rail-studio')).toHaveAttribute('aria-current', 'true')
+  await expect(win.getByTestId('tab-panel')).toBeVisible()
 })
 
 test('theme control offers explicit light, dark, and system', async ({ app, win }) => {

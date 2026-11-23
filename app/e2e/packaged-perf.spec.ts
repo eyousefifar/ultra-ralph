@@ -113,7 +113,7 @@ test('packaged 40-node canvas keeps p95 frame time under 33ms while panning', as
     const win = await app.firstWindow()
     await win.waitForLoadState('domcontentloaded')
     await win.setViewportSize({ width: 1680, height: 1050 })
-    await win.getByTestId('tab-graph').click()
+    await win.getByTestId('rail-graph').click()
     for (let i = 0; i < 40; i++) {
       await win.getByTestId('add-agent').click()
     }

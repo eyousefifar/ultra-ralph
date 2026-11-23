@@ -2,73 +2,127 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { Type, type Static } from '@sinclair/typebox'
 import { Value } from '@sinclair/typebox/value'
+import { MemoryPrefs } from '../shared/contracts/memory'
+import { RunSummary, type RunSummaryT } from '../shared/contracts/run'
 
 /**
- * Persistence (inv.row18): the cockpit's graphs, runs, prompt versions and
- * skills survive relaunch. State lives in a single JSON file inside the app's
- * userData directory; the main process owns the file and validates its shape,
- * the renderer owns the content of its slices.
+ * userData prefs (`00-architecture.md`). The graph lives in the project
+ * `*.graph` file. This envelope is version 2 and nothing else.
  */
+
+const AbsPath = Type.String({ minLength: 1, maxLength: 4096 })
+
+const OpenGraph = Type.Object(
+  {
+    projectPath: AbsPath,
+    graphFile: Type.String({ minLength: 1, maxLength: 255 }),
+  },
+  { additionalProperties: false },
+)
 
 export const PersistedState = Type.Object(
   {
-    /** Schema version — set by main, never trusted from the renderer. */
-    version: Type.Literal(1),
-    /** Library skills (SkillSpec[]) — content owned by the forge store. */
-    skills: Type.Optional(Type.Array(Type.Unknown())),
-    /** Prompt versions (PromptVersion[]) — content owned by the prompt store. */
-    prompts: Type.Optional(Type.Array(Type.Unknown())),
-    /** Canvas graph (runtime GraphDef) — restored on hydration. */
-    graph: Type.Optional(Type.Unknown()),
-    /** Per-node skill attachments (nodeId → attachment list). */
-    attachments: Type.Optional(Type.Record(Type.String(), Type.Array(Type.Unknown()))),
-    /** Per-node token budgets. */
-    budgets: Type.Optional(Type.Record(Type.String(), Type.Integer({ minimum: 0 }))),
-    /** Settled run history (RunSummary[]) — content owned by the run store. */
-    runs: Type.Optional(Type.Array(Type.Unknown())),
-    /** Selected project directory (absolute path from the native picker). */
-    projectPath: Type.Optional(Type.String({ minLength: 1, maxLength: 4096 })),
-    /** Retained workspace summary for relaunch — dest stays main-owned. */
-    retained: Type.Optional(
-      Type.Object(
-        {
-          runId: Type.String({ pattern: '^run-[a-z0-9]+$' }),
-          summary: Type.String({ minLength: 0, maxLength: 16_000 }),
-        },
-        { additionalProperties: false },
-      ),
-    ),
+    version: Type.Literal(2),
+    /** Absolute directories, most recent first, max 8. */
+    recentProjects: Type.Array(AbsPath, { maxItems: 8 }),
+    open: Type.Optional(OpenGraph),
+    memory: Type.Optional(MemoryPrefs),
+    /** Keyed by the absolute graph path. At most 20 summaries per graph. */
+    runs: Type.Optional(Type.Record(Type.String(), Type.Array(RunSummary, { maxItems: 20 }))),
   },
   { additionalProperties: false },
 )
 
 export type PersistedStateT = Static<typeof PersistedState>
 
+/** Version 1 is accepted only as input to the launch rule. It is never written. */
+export const Version1Prefs = Type.Object(
+  {
+    version: Type.Literal(1),
+    skills: Type.Optional(Type.Unknown()),
+    prompts: Type.Optional(Type.Unknown()),
+    graph: Type.Optional(Type.Unknown()),
+    attachments: Type.Optional(Type.Unknown()),
+    budgets: Type.Optional(Type.Unknown()),
+    runs: Type.Optional(Type.Unknown()),
+    projectPath: Type.Optional(AbsPath),
+    recentProjects: Type.Optional(Type.Array(AbsPath, { maxItems: 8 })),
+    open: Type.Optional(OpenGraph),
+    memory: Type.Optional(MemoryPrefs),
+    retained: Type.Optional(Type.Unknown()),
+  },
+  { additionalProperties: false },
+)
+
+export type Version1PrefsT = Static<typeof Version1Prefs>
+
+/** Selected directory: the most recent project, or the open graph's directory. */
+export function selectedProjectDir(
+  state: { recentProjects?: readonly string[]; open?: { projectPath?: string } | null } | null | undefined,
+): string | null {
+  const recent = state?.recentProjects?.[0]
+  if (typeof recent === 'string' && recent !== '') return recent
+  const open = state?.open?.projectPath
+  return typeof open === 'string' && open !== '' ? open : null
+}
+
+function validRuns(value: unknown): PersistedStateT['runs'] {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
+  const runs: Record<string, RunSummaryT[]> = {}
+  for (const [key, list] of Object.entries(value as Record<string, unknown>)) {
+    if (key.length < 1 || key.length > 4096 || !Array.isArray(list)) continue
+    const rows = list.filter((row): row is RunSummaryT => Value.Check(RunSummary, row)).slice(-20)
+    if (rows.length > 0) runs[key] = rows
+  }
+  return Object.keys(runs).length > 0 ? runs : undefined
+}
+
+/** Version 2 fields only. Skills, the canvas, budgets, and projectPath are omitted. */
+export function normalizePrefs(input: unknown): PersistedStateT {
+  if (Value.Check(PersistedState, input)) return input
+  const raw = input && typeof input === 'object' ? (input as Record<string, unknown>) : {}
+  const recentProjects = Array.isArray(raw.recentProjects)
+    ? raw.recentProjects
+        .filter((dir): dir is string => typeof dir === 'string' && dir.length > 0 && dir.length <= 4096)
+        .slice(0, 8)
+    : []
+  const next: PersistedStateT = { version: 2, recentProjects }
+  if (Value.Check(OpenGraph, raw.open)) next.open = raw.open
+  if (Value.Check(MemoryPrefs, raw.memory)) next.memory = raw.memory
+  const runs = validRuns(raw.runs)
+  if (runs) next.runs = runs
+  return next
+}
+
 export function stateFileFor(userDataDir: string): string {
   return path.join(userDataDir, 'ultra-state.json')
 }
 
-/** Loads persisted state; returns null when absent or non-conformant — a corrupt
- *  file never crashes the app, it just starts fresh. */
-export function loadState(userDataDir: string): PersistedStateT | null {
-  const file = stateFileFor(userDataDir)
-  let parsed: unknown
+/** Parsed prefs file, or null when the file is missing or not JSON. */
+export function readStateFile(userDataDir: string): unknown | null {
   try {
-    parsed = JSON.parse(fs.readFileSync(file, 'utf8'))
+    return JSON.parse(fs.readFileSync(stateFileFor(userDataDir), 'utf8'))
   } catch {
     return null
   }
+}
+
+/** Loads a version-2 envelope. A version-1 file is not a PersistedState — the
+ *  launch rule in project-catalog accepts it. Anything else starts empty. */
+export function loadState(userDataDir: string): PersistedStateT | null {
+  const parsed = readStateFile(userDataDir)
   if (!Value.Check(PersistedState, parsed)) return null
   return parsed
 }
 
 /** Atomic save: temp file + fsync + rename so neither a crash nor a power cut
  *  can leave a truncated state file behind. */
-export function saveState(userDataDir: string, state: PersistedStateT): void {
+export function saveState(userDataDir: string, state: unknown): void {
+  const next = normalizePrefs(state)
   const file = stateFileFor(userDataDir)
   fs.mkdirSync(path.dirname(file), { recursive: true })
   const tmp = `${file}.tmp`
-  const data = JSON.stringify(state, null, 2)
+  const data = JSON.stringify(next, null, 2)
   const fd = fs.openSync(tmp, 'w')
   try {
     fs.writeFileSync(fd, data, 'utf8')

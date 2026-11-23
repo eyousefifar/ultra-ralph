@@ -1,8 +1,9 @@
 # PTY Engine for Electron — Research & Decisions
 
 > Status: research/decision doc for the live-terminal execution feature ("agents run visibly in
-> the execution tab or a pop-out window"). **The slice (Phases A–C + fakes) is IMPLEMENTED** —
-> see `execution-integration-plan.md` for what shipped and what remains (Phase D detection).
+> the execution tab or a pop-out window"). **The slice (Phases A–C + fakes) is IMPLEMENTED.**
+> Sections 1–3, 5, and 7 still bind. Section 4 (sentinel, `ultra-output.md`) does not.
+> Completion is an operator quit. See `docs/implementation/04-runs.md`.
 > Provenance: distilled 2026-10-04 from a working Tauri/Rust variant of the same feature (see
 > `docs/learnings/tauri-variant-retro.md`) plus fresh Electron-specific research. Every decision
 > here is restated in this repo's terms (run-host, `ultra:*` IPC, MobX stores).

@@ -11,14 +11,10 @@ import { test, expect, _electron, electronExecutable, MAIN_ENTRY, launchEnv } fr
 const SURFACES = [
   { tab: 'graph', frame: 'graph-canvas' },
   { tab: 'timeline', frame: 'run-timeline' },
-  { tab: 'forge', frame: 'library-attach' },
-  { tab: 'forge', frame: 'forge', prepare: 'open-forge-pipeline' },
   { tab: 'studio', frame: 'prompt-studio' },
   { tab: 'memory', frame: 'memory-context' },
-  // frame 3: the blocking pre-run sheet over the graph (inv.outcome1.frames)
+  // frame 3: the blocking pre-run sheet over the graph
   { tab: 'graph', frame: 'run-review', prepare: 'open-run-review' },
-  // frame 8: the System Shape docs screen
-  { tab: 'system', frame: 'system-shape' },
 ] as const
 
 type Theme = 'light' | 'dark'
@@ -75,20 +71,9 @@ for (const theme of ['cupertino-light', 'midnight-dark'] as const) {
       // makes the NEXT launch fail ("Process failed to launch!"/kill EPERM) and
       // reads as a flake in an unrelated test.
       try {
-        const nav = prepare === 'open-run-review' ? `tab-${tab}` : frame === 'system-shape' ? 'rail-system' : `tab-${tab}`
+        const nav = `rail-${tab}`
         await win.getByTestId(nav).click()
-        // the rail marks the active surface with aria-current; title tabs use
-        // aria-selected. System Shape is a standalone sheet — its rail glyph
-        // disappears with the chrome, so assert the sheet instead.
-        if (frame !== 'system-shape') {
-          if (nav.startsWith('rail-')) {
-            await expect(win.getByTestId(nav)).toHaveAttribute('aria-current', 'true')
-          } else {
-            await expect(win.getByTestId(nav)).toHaveAttribute('aria-selected', 'true')
-          }
-        } else {
-          await expect(win.getByTestId('system-back')).toBeVisible()
-        }
+        await expect(win.getByTestId(nav)).toHaveAttribute('aria-current', 'true')
         if (prepare === 'open-run-review') {
           await win.evaluate(() => {
             ;(
@@ -97,10 +82,6 @@ for (const theme of ['cupertino-light', 'midnight-dark'] as const) {
           })
           await win.getByTestId('run-button').click()
           await expect(win.getByTestId('run-review')).toBeVisible()
-        }
-        if (prepare === 'open-forge-pipeline') {
-          await win.getByTestId('surface-pipeline').click()
-          await expect(win.getByTestId('forge-pipeline-canvas')).toBeVisible()
         }
         await win.waitForTimeout(400) // let transitions/fonts settle
         const shot = await win.screenshot({ animations: 'disabled' })

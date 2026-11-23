@@ -1,6 +1,8 @@
 # Ultra Ralph
 
-Local-first **typed agent-graph cockpit** — a desktop app for designing, running, and reviewing graphs of coding-agent nodes.
+Local-first cockpit for graphs of coding-agent nodes.
+
+The signed-off UI is `design/ui/`. Implementation notes for the Electron app are in `docs/implementation/`. Read `docs/implementation/00-architecture.md` before changing a surface. The feature list below describes the app as it is today, which those notes replace.
 
 Each node in the graph drives a headless coding-agent CLI (Codex, Claude, Grok, …) over a typed NDJSON contract. The app validates every event against TypeBox schemas, evaluates per-node gates, tracks attempts and reviews, and lets you replay a run on a timeline — all stored locally.
 
@@ -34,19 +36,15 @@ Provider CLIs are resolved from the environment — set `ULTRA_LIVE_CLI` or `ULT
 
 ## Live mode — current limits
 
-Live (interactive) runs are honest about what they do and do not do yet; the review sheet
-discloses the same list before every run:
+Live runs are one agent at a time, in canvas order. The review sheet says the same thing
+before every run:
 
-- **Gates are refused in live runs.** Eval gates need a numeric checker verdict, which the
-  terminal transport cannot produce yet (Phase D). Graphs with gates only run against the
-  mock engine.
-- **Completion is operator-driven.** A live node completes when the harness writes
-  `ultra-output.md` and then exits cleanly (the operator quits the harness, e.g. `/exit`),
-  or when the `@@ULTRA:DONE@@` sentinel is seen (fakes). Per-harness completion detection
-  is Phase D.
-- **Replay/checkpoints and branch edges are mock-only.** Replay reuses mock-fixture
-  checkpoints; `branch` edges match the `when` literal against the whole payload, which
-  real-agent payloads do not satisfy in practice.
+- **Completion is the harness exit.** Code 0 after the harness has produced output completes
+  that agent, then the next one starts. Exit before any output, or a non-zero exit, fails
+  that agent. The host may retry it at most twice. Nothing scans the screen for a sentinel.
+- **Stop kills only the waiting agent.** Agents that have not started stay queued. The run
+  does not finish on its own.
+- **Replay is mock-only.** A live run has no checkpoint to restart from.
 
 ## Scripts (from `app/`)
 

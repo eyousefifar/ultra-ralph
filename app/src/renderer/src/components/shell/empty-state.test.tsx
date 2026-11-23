@@ -8,7 +8,7 @@ test('names the surface and shows its empty-state copy', () => {
 })
 
 test('every surface has copy', () => {
-  for (const surface of ['timeline', 'forge', 'studio', 'memory'] as const) {
+  for (const surface of ['chat', 'timeline', 'execution', 'studio', 'memory'] as const) {
     const { unmount } = render(<EmptyState surface={surface} />)
     expect(screen.getByRole('heading')).toHaveTextContent(/\S/)
     unmount()

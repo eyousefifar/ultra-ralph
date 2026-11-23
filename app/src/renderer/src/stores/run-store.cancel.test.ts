@@ -30,9 +30,7 @@ describe('run store — cancel an in-flight run (inv.run.cancel)', () => {
       at: 1725300000001,
       type: 'run-finished',
       status: 'cancelled',
-      totalTokens: 0,
-      totalCostUsd: 0,
-      dropped: 0,
+      phase: 'cancelled',
       ackedThrough: 2,
     })
     expect(runStore.settledStatus).toBe('cancelled')

@@ -3,25 +3,18 @@ import fs from 'node:fs'
 import { app, ipcMain, powerSaveBlocker, utilityProcess, type BrowserWindow } from 'electron'
 import { Value } from '@sinclair/typebox/value'
 import { Type } from '@sinclair/typebox'
-import { ApplyWorkspaceRequest, HostMessage, RendererStartRequest } from '../shared/contracts/protocol'
+import { HostMessage, RendererStartRequest, type RendererStartRequestT } from '../shared/contracts/protocol'
 import { PtyControlRequest, PtyDataNotice, type PtySessionNoticeT } from '../shared/contracts/pty'
 import { ModelsNotice } from '../shared/contracts/models'
-import { applyWorkspace, relocateRetainDest } from '../run-host/workspace-diff'
-import { loadRetainRecord, saveRetainRecord } from '../run-host/retain-record'
+import { isSafeGraphName } from './project-catalog'
 import { createRunHostLifecycle, hostExitNotice } from './run-host-lifecycle'
+import { selectedProjectDir, type PersistedStateT } from './persistence'
 import { createRunEventBuffer } from './run-host-replay'
+import { attachStudioHost, attachStudioRelay, clearStudioSessionLive, consumeStudioNotice, setStudioLiveHook, studioSessionLive } from './studio-ipc'
+import { attachChatHost, attachChatRelay, chatTurnLive, clearChatTurnLive, consumeChatNotice, setChatLiveHook } from './chat-ipc'
 
-// Forks the run-host utility (docs/platform/engine-and-skills.md). The utility owns
-// the engine; main relays its event firehose to the relay window over IPC and
-// forwards control requests back. App-scoped: forked once, retargeted when a new
-// window becomes the relay target. M0: on unexpected exit the host is restarted
-// behind a generation fence; a start-run is never re-posted for the dead attempt.
-// A retarget or renderer reload replays already-emitted events so the new surface
-// can observe and cancel without a second start-run.
-// PTY sessions (docs/platform/pty-engine.md) ride DEDICATED channels: raw byte
-// chunks on `ultra:pty:data`, session metadata on `ultra:pty`. The run-host ring
-// is the replay source — main only forwards and keeps a session-state snapshot
-// so a reloaded window learns the current session roster.
+// Forks the run-host utility. Main relays the event firehose and control requests.
+// PTY bytes ride ultra:pty:data. Studio notices ride ultra:studio-session.
 const lifecycle = createRunHostLifecycle()
 const eventBuffer = createRunEventBuffer()
 const loadHooked = new WeakSet<BrowserWindow>()
@@ -32,15 +25,18 @@ let relay: BrowserWindow | null = null
 let shutdownDone: (() => void) | null = null
 let shuttingDown = false
 let restartTimer: ReturnType<typeof setTimeout> | null = null
-/** Dest + projectRoot from the last TypeBox-valid workspace-retained notice.
- *  Apply uses this pair — never renderer-supplied paths. */
-let retainedApply: { dest: string; projectRoot: string } | null = null
 /** Session roster snapshot (sessionId → last notice) for replay-on-reload. */
 const ptyRoster = new Map<string, PtySessionNoticeT>()
 let powerBlockerId: number | null = null
 /** Pending `ultra:models-list` invokes, keyed by the reqId sent to the utility. */
 const pendingModelRequests = new Map<number, { resolve: (v: { models: Array<{ id: string; displayName?: string; isDefault?: boolean }>; unavailable?: string }) => void; timer: ReturnType<typeof setTimeout> }>()
 let nextModelReqId = 1
+let projectOf: () => PersistedStateT | null = () => null
+
+/** Main owns the project directory. The renderer start payload does not. */
+export function setRunHostProject(getter: () => PersistedStateT | null): void {
+  projectOf = getter
+}
 
 /** The agent kinds the models channel accepts — mirrors AgentKind without
  *  importing the graph contract into this module's hot path. */
@@ -59,6 +55,7 @@ function ensurePowerBlocker(): void {
 
 function maybeReleasePowerBlocker(): void {
   if (powerBlockerId === null) return
+  if (studioSessionLive() || chatTurnLive()) return
   const live = [...ptyRoster.values()].some((n) => n.state === 'starting' || n.state === 'running')
   if (live) return
   powerSaveBlocker.stop(powerBlockerId)
@@ -66,6 +63,8 @@ function maybeReleasePowerBlocker(): void {
 }
 
 function resetPtySessions(): void {
+  clearStudioSessionLive()
+  clearChatTurnLive()
   ptyRoster.clear()
   if (powerBlockerId !== null) {
     powerSaveBlocker.stop(powerBlockerId)
@@ -161,6 +160,8 @@ function forkHost(): void {
       relayPtyNotice(msg, (msg as { kind: string }).kind)
       return
     }
+    if (consumeChatNotice(msg)) return
+    if (consumeStudioNotice(msg)) return
     // Boundary: only contract-valid events and closed host notices reach the
     // renderer (P5 review r9).
     if (!Value.Check(HostMessage, msg)) {
@@ -176,28 +177,6 @@ function forkHost(): void {
     }
     if ('kind' in msg && msg.kind === 'error') lifecycle.markRunSettled()
     if ('type' in msg && msg.type === 'run-finished') lifecycle.markRunSettled()
-    if ('kind' in msg && msg.kind === 'workspace-retained') {
-      try {
-        const userData = app.getPath('userData')
-        const retainBase = join(userData, 'retain')
-        const durable = relocateRetainDest(msg.dest, retainBase)
-        saveRetainRecord(userData, {
-          runId: msg.runId,
-          dest: durable,
-          projectRoot: msg.projectRoot,
-          summary: msg.summary,
-        })
-        retainedApply = { dest: durable, projectRoot: msg.projectRoot }
-        const relocated = { ...msg, dest: durable }
-        if (Value.Check(HostMessage, relocated)) {
-          emitToRenderer(relocated)
-          return
-        }
-      } catch (err) {
-        console.error('[run-host] retain relocate failed:', String(err).slice(0, 200))
-        retainedApply = { dest: msg.dest, projectRoot: msg.projectRoot }
-      }
-    }
     emitToRenderer(msg)
   })
 
@@ -240,52 +219,47 @@ function bindIpc(): void {
     }
     // Duplicate-start guard: never a second start-run for the same attempt.
     if (lifecycle.admitStart() !== 'admit') return
-    retainedApply = null
+    const request = payload as RendererStartRequestT
+    if (request.approved !== true) {
+      lifecycle.markRunSettled()
+      sendHostNotice('run refused: operator review approval missing')
+      return
+    }
+    if (!isSafeGraphName(request.graphPath)) {
+      lifecycle.markRunSettled()
+      sendHostNotice('graph file is not in the project')
+      return
+    }
+    const projectRoot = selectedProjectDir(projectOf())
+    let validDir = false
+    if (typeof projectRoot === 'string' && projectRoot !== '') {
+      try {
+        validDir = fs.statSync(projectRoot).isDirectory()
+      } catch {
+        validDir = false
+      }
+    }
+    if (!validDir || !projectRoot) {
+      lifecycle.markRunSettled()
+      sendHostNotice('Select a project before starting a live run')
+      return
+    }
     if (!child) {
       lifecycle.markRunSettled()
       sendHostNotice('run host is not running')
       return
     }
-    const request = payload as {
-      mode: 'mock' | 'live'
-      fixture?: string
-      fromNode?: string
-      graph?: unknown
-      skillsByNode?: unknown
-      approved?: boolean
-      projectRoot?: string
-    }
-    // Path grant: main resolves the validated fixture name against its own cwd —
-    // the renderer only ever supplies a basename.
-    const fixturePath = resolve(process.cwd(), 'fixtures', request.fixture ?? 'graph-run.json')
-    if (request.mode === 'live') {
-      const projectRoot = request.projectRoot
-      let validDir = false
-      if (typeof projectRoot === 'string' && projectRoot !== '') {
-        try {
-          validDir = fs.statSync(projectRoot).isDirectory()
-        } catch {
-          validDir = false
-        }
-      }
-      if (!validDir) {
-        lifecycle.markRunSettled()
-        sendHostNotice('Select a project before starting a live run')
-        return
-      }
-    }
-    // Replay (inv.row9): node existence is checked by the engine before anything emits.
-    // Live runs (P8) carry the authored graph instead of a fixture.
+    const fixturePath = request.transport === 'mock'
+      ? resolve(process.cwd(), 'fixtures', request.fixture ?? 'graph-run.json')
+      : undefined
     try {
       child.postMessage({
         kind: 'start-run',
-        mode: request.mode,
-        fixturePath,
-        ...(request.fromNode !== undefined ? { fromNode: request.fromNode } : {}),
-        ...(request.mode === 'live' && request.graph ? { graph: request.graph } : {}),
-        ...(request.mode === 'live' && request.skillsByNode ? { skillsByNode: request.skillsByNode } : {}),
-        ...(request.mode === 'live' && request.projectRoot ? { projectRoot: request.projectRoot } : {}),
-        ...(request.approved !== undefined ? { approved: request.approved } : {}),
+        transport: request.transport,
+        approved: true,
+        projectRoot,
+        graphFile: request.graphPath,
+        ...(fixturePath ? { fixturePath } : {}),
       })
     } catch {
       lifecycle.markRunSettled()
@@ -320,37 +294,6 @@ function bindIpc(): void {
       child?.postMessage({ kind: 'list-models', reqId, agent })
     })
   })
-  ipcMain.handle('ultra:apply-workspace', (_event, payload: unknown) => {
-    if (!Value.Check(ApplyWorkspaceRequest, payload)) {
-      return { ok: false, error: 'invalid apply request' }
-    }
-    if (!retainedApply) {
-      return { ok: false, error: 'nothing retained' }
-    }
-    try {
-      applyWorkspace(retainedApply.projectRoot, retainedApply.dest)
-      return { ok: true }
-    } catch (err) {
-      return { ok: false, error: String(err).slice(0, 200) }
-    }
-  })
-}
-
-function restoreRetainedFromDisk(): void {
-  const record = loadRetainRecord(app.getPath('userData'))
-  if (!record) {
-    retainedApply = null
-    return
-  }
-  retainedApply = { dest: record.dest, projectRoot: record.projectRoot }
-  const notice = {
-    kind: 'workspace-retained' as const,
-    runId: record.runId,
-    summary: record.summary.slice(0, 16_000),
-    dest: record.dest,
-    projectRoot: record.projectRoot,
-  }
-  if (Value.Check(HostMessage, notice)) emitToRenderer(notice)
 }
 
 export function startRunHost(win: BrowserWindow): void {
@@ -359,11 +302,22 @@ export function startRunHost(win: BrowserWindow): void {
   if (!ipcBound) {
     ipcBound = true
     bindIpc()
+    attachStudioRelay(() => relay)
+    attachStudioHost((msg) => child?.postMessage(msg), () => child !== null)
+    attachChatRelay(() => relay)
+    attachChatHost((msg) => child?.postMessage(msg), () => child !== null)
+    setChatLiveHook((live) => {
+      if (live) ensurePowerBlocker()
+      else maybeReleasePowerBlocker()
+    })
+    setStudioLiveHook((live) => {
+      if (live) ensurePowerBlocker()
+      else maybeReleasePowerBlocker()
+    })
   }
   if (launched) return
   launched = true
   forkHost()
-  restoreRetainedFromDisk()
 }
 
 export function retargetRunHost(win: BrowserWindow): void {

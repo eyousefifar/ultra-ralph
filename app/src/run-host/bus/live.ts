@@ -8,8 +8,6 @@ import type { LiveRoute } from '../live-routing'
 import type { createPtyRegistry, PtySpawnSpec } from '../pty-registry'
 import { createPtyDriver } from '../pty-driver'
 import { seedIsolatedWorkspace } from '../project-workspace'
-import { materializeSkills } from '../../shared/forge/materialize'
-import type { SkillSpecT } from '../../shared/contracts/skills'
 import { createBusBroker, type BusRosterEntry } from './broker'
 import { createBusHub } from './hub'
 import { createConsultManager, type ConsultManager, type ConsultSegmentRequest, type ConsultSegmentResult } from './consult'
@@ -32,8 +30,6 @@ export interface LiveBusDeps {
   projectRoot: string
   /** Root under which consult scratch workspaces are created (swept at settle). */
   wsRoot: string
-  manifestRoot: string
-  skillsByNode: Record<string, SkillSpecT[]>
   registry: PtyRegistry
   agentOf: (nodeId: string) => string
   routeFor: (nodeId: string) => LiveRoute | null
@@ -110,10 +106,6 @@ export function createLiveBus(deps: LiveBusDeps): LiveBus {
     const dir = fs.mkdtempSync(path.join(parent, 'w-'))
     seedIsolatedWorkspace(deps.projectRoot, dir)
     const targetAgent = deps.agentOf(segReq.nodeId)
-    const attached = deps.skillsByNode[segReq.nodeId] ?? []
-    if (attached.length > 0) {
-      materializeSkills(dir, attached, { manifestDir: path.join(deps.manifestRoot, `bus-${segReq.consultId}`) })
-    }
     if (targetAgent === 'zcode') {
       consultOkFor(dir)
     } else if (targetAgent === 'grok') {
@@ -142,9 +134,6 @@ export function createLiveBus(deps: LiveBusDeps): LiveBus {
         ref: segReq.consultId,
       }),
       bus: {
-        hub,
-        key: () => segReq.busKey,
-        silent: true,
         onSession: (sessionId) => {
           consultSessionId = sessionId
           segReq.onSpawned(sessionId)
@@ -154,15 +143,14 @@ export function createLiveBus(deps: LiveBusDeps): LiveBus {
             ? null
             : {
                 summary: payload.summary,
-                ...(payload.data !== undefined ? { data: payload.data } : {}),
                 full: payload.full,
-                via: payload.via,
+                via: 'file',
               })
         },
       },
     })
     void inner
-      .runNode(() => {}, segReq.signal, segReq.nodeId, 1, [])
+      .runNode(() => {}, segReq.signal, segReq.nodeId, 1)
       .catch(() => settleSegment(null))
     const result = await settled
     // The consult TUI does not exit on its own — once the result is in (or the

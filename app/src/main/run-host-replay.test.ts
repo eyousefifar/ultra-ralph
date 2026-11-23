@@ -20,10 +20,10 @@ const logA = {
   runId: 'run-aaa',
   seq: 3,
   at: 3,
-  type: 'node-log' as const,
+  type: 'node-status' as const,
   nodeId: 'node-spec',
-  level: 'info' as const,
-  line: 'hello',
+  status: 'ok' as const,
+  sentence: 'hello',
 }
 const startB = { runId: 'run-bbb', seq: 1, at: 4, type: 'run-started' as const }
 
