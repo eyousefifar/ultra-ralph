@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="260" viewBox="0 0 1600 260" fill="none" role="img" aria-label="Ultra Ralph — A human-in-the-loop cockpit for graphs of coding agents.">
+  <defs>
+    <pattern id="dots" width="28" height="28" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.25" fill="#1D2A38"/>
+    </pattern>
+    <radialGradient id="glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#F2A65A" stop-opacity="0.16"/>
+      <stop offset="55%" stop-color="#F2A65A" stop-opacity="0.05"/>
+      <stop offset="100%" stop-color="#F2A65A" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glow2" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#5CD1C2" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#5CD1C2" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="bar" x1="0" y1="0" x2="1600" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F2A65A" stop-opacity="0.95"/>
+      <stop offset="45%" stop-color="#F2A65A" stop-opacity="0.55"/>
+      <stop offset="100%" stop-color="#5CD1C2" stop-opacity="0.0"/>
+    </linearGradient>
+  </defs>
+  <rect width="1600" height="260" fill="#0A0E13"/>
+  <rect x="0" y="0" width="1120" height="260" fill="url(#dots)" opacity="0.75"/>
+  <rect x="1120" y="0" width="480" height="260" fill="#0D131A"/>
+  <rect x="1120" y="0" width="480" height="260" fill="url(#dots)" opacity="0.5"/>
+  <line x1="1120" y1="0" x2="1120" y2="260" stroke="#22303F" stroke-width="1"/>
+  <circle cx="1335" cy="130" r="250" fill="url(#glow)"/>
+  <circle cx="1335" cy="130" r="150" fill="url(#glow2)"/>
+
+  <g>
+    <rect x="72" y="48" width="9" height="9" fill="#F2A65A"/>
+    <text x="94" y="58" font-family="'Fira Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="15" font-weight="500" fill="#F2A65A" letter-spacing="3.2">05 / AGENT TOOLING</text>
+    <text x="70" y="133" font-family="'Fira Sans', system-ui, -apple-system, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="66" font-weight="700" fill="#EEF3F8" letter-spacing="0.2">Ultra Ralph</text>
+    <text x="72" y="180" font-family="'Fira Sans', system-ui, -apple-system, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="23" font-weight="400" fill="#8A99AA">A human-in-the-loop cockpit for graphs of coding agents.</text>
+    <text x="72" y="222" font-family="'Fira Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="13" font-weight="500" fill="#5A6877" letter-spacing="2.2">ELECTRON  ·  REACT  ·  TYPESCRIPT  ·  PTY</text>
+  </g>
+
+  <g transform="translate(1150,45)">
+    
+    <!-- edges -->
+    <path d="M 108 52 C 136 52, 130 40, 158 40" stroke="#5CD1C2" stroke-width="1.8" fill="none"/>
+    <path d="M 262 44 C 300 42, 288 78, 292 94" stroke="#5CD1C2" stroke-width="1.8" fill="none"/>
+    <path d="M 108 110 C 140 110, 136 62, 160 58" stroke="#F2A65A" stroke-width="2" fill="none" stroke-dasharray="4 6"/>
+    <path d="M 206 76 C 206 96, 200 96, 200 108" stroke="#5CD1C2" stroke-width="1.8" fill="none"/>
+    <circle cx="108" cy="52" r="4" fill="#F2A65A"/><circle cx="158" cy="40" r="4" fill="#5CD1C2"/>
+    <circle cx="262" cy="44" r="4" fill="#5CD1C2"/><circle cx="292" cy="94" r="4" fill="#5CD1C2"/>
+    <rect x="16" y="30" width="92" height="48" rx="11" fill="#101821" stroke="#F2A65A" stroke-width="2.2"/>
+    <path d="M 38 48 L 48 54 L 38 60" stroke="#F2A65A" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    <line x1="56" y1="62" x2="84" y2="62" stroke="#F2A65A" stroke-width="2.6" stroke-linecap="round"/>
+    <rect x="38" y="68" width="30" height="3" rx="1.5" fill="#5A6877" opacity="0.7"/>
+    <rect x="158" y="14" width="104" height="56" rx="11" fill="#101821" stroke="#8A99AA" stroke-width="1.8"/>
+    <line x1="176" y1="30" x2="240" y2="30" stroke="#8A99AA" stroke-width="2.6" stroke-linecap="round"/>
+    <line x1="176" y1="40" x2="222" y2="40" stroke="#22303F" stroke-width="2.6" stroke-linecap="round"/>
+    <line x1="176" y1="50" x2="234" y2="50" stroke="#22303F" stroke-width="2.6" stroke-linecap="round"/>
+    <rect x="292" y="70" width="74" height="54" rx="11" fill="#101821" stroke="#8A99AA" stroke-width="1.8"/>
+    <rect x="310" y="101.0" width="6" height="18" rx="3" fill="#5CD1C2" opacity="0.85"/><rect x="323" y="95.0" width="6" height="30" rx="3" fill="#5CD1C2" opacity="0.85"/><rect x="336" y="99.0" width="6" height="22" rx="3" fill="#5CD1C2" opacity="0.85"/><rect x="349" y="104.0" width="6" height="12" rx="3" fill="#5CD1C2" opacity="0.85"/>
+    <rect x="16" y="102" width="92" height="50" rx="11" fill="#101821" stroke="#8A99AA" stroke-width="1.8"/>
+    <circle cx="36" cy="127" r="7" stroke="#5CD1C2" stroke-width="2" fill="none"/>
+    <line x1="56" y1="120" x2="90" y2="120" stroke="#8A99AA" stroke-width="2.6" stroke-linecap="round"/>
+    <line x1="56" y1="131" x2="78" y2="131" stroke="#22303F" stroke-width="2.6" stroke-linecap="round"/>
+    <rect x="200" y="112" width="78" height="40" rx="11" fill="#101821" stroke="#8A99AA" stroke-width="1.8"/>
+    <circle cx="222" cy="132" r="5" fill="#F2A65A"/>
+    <line x1="238" y1="127" x2="264" y2="127" stroke="#5A6877" stroke-width="2.4" stroke-linecap="round"/>
+    <line x1="238" y1="137" x2="256" y2="137" stroke="#22303F" stroke-width="2.4" stroke-linecap="round"/>
+  </g>
+
+  <rect x="0" y="256" width="1600" height="4" fill="url(#bar)"/>
+  <rect x="0" y="259" width="1600" height="1" fill="#22303F" opacity="0.7"/>
+</svg>
