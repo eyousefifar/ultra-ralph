@@ -121,6 +121,39 @@ rl.on('line', (line) => {
     await expect(runGrok({ command, cwd: os.tmpdir(), prompt: 'hi', model: '', access: 'read', timeoutMs: 10_000 })).resolves.toBe('pong')
   })
 
+  it('passes per-run MCP servers to the grok ACP session', async () => {
+    const command = writeCli(
+      'grok',
+      `
+const readline = require('node:readline')
+const rl = readline.createInterface({ input: process.stdin })
+rl.on('line', (line) => {
+  const msg = JSON.parse(line)
+  const reply = (result) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result }) + '\\n')
+  if (msg.method === 'initialize') reply({ protocolVersion: 1, authMethods: [{ id: 'cached_token' }] })
+  else if (msg.method === 'authenticate') reply({})
+  else if (msg.method === 'session/new') {
+    process.stdout.write(JSON.stringify({ jsonrpc: '2.0', method: 'session/update', params: { update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: JSON.stringify(msg.params.mcpServers) } } } }) + '\\n')
+    reply({ sessionId: 's1', models: { currentModelId: 'grok-4.7' } })
+  } else if (msg.method === 'session/prompt') reply({ stopReason: 'end_turn' })
+  else if (msg.id !== undefined) reply({})
+})
+`,
+    )
+    const text = await runGrok({
+      command,
+      cwd: os.tmpdir(),
+      prompt: 'hi',
+      model: '',
+      access: 'write',
+      timeoutMs: 10_000,
+      mcpServers: [{ name: 'ultra-ui', command: '/usr/bin/node', args: ['ui-bridge.cjs'] }],
+    })
+    expect(JSON.parse(text)).toEqual([
+      { name: 'ultra-ui', command: '/usr/bin/node', args: ['ui-bridge.cjs'] },
+    ])
+  })
+
   it('prefers claude assistant chunks over the repeated result line', async () => {
     const command = writeCli(
       'claude',
@@ -129,7 +162,7 @@ process.stdout.write(JSON.stringify({ type: 'assistant', message: { content: [{ 
 process.stdout.write(JSON.stringify({ type: 'result', result: 'hello' }) + '\\n', () => process.exit(0))
 `,
     )
-    const text = await runStreamJson({ command, args: claudeArgs('hi'), cwd: os.tmpdir(), timeoutMs: 10_000, label: 'claude' })
+    const text = await runStreamJson({ command, args: claudeArgs('read'), cwd: os.tmpdir(), timeoutMs: 10_000, label: 'claude', stdin: 'hi' })
     expect(text).toBe('hello')
   })
 
@@ -156,18 +189,15 @@ rl.on('line', (line) => {
 describe('live driver', () => {
   it('fails a missing route without pasting', async () => {
     const events: Array<{ status?: string; sentence?: string }> = []
-    const driver = createLiveDriver(
-      {
-        registry: {} as never,
-        runId: 'run-test',
-        agent: 'zcode',
-        command: '',
-        args: [],
-        prompts: () => 'hi',
-        workspaces: () => os.tmpdir(),
-      },
-      { PATH: '' },
-    )
+    const driver = createLiveDriver({
+      registry: {} as never,
+      runId: 'run-test',
+      agent: 'zcode',
+      command: '',
+      args: [],
+      prompts: () => 'hi',
+      workspaces: () => os.tmpdir(),
+    })
     await driver.runNode((event) => events.push(event), new AbortController().signal, 'node-a', 1)
     expect(events).toEqual([
       {
@@ -178,25 +208,5 @@ describe('live driver', () => {
         body: 'The route is missing for zcode. Nothing was written.',
       },
     ])
-  })
-
-  it('reports the droid result as the handoff', async () => {
-    const command = writeCli('droid', droidBody)
-    const dir = path.dirname(command)
-    const events: Array<{ status?: string; body?: string }> = []
-    const driver = createLiveDriver(
-      {
-        registry: {} as never,
-        runId: 'run-test',
-        agent: 'zcode',
-        command: '',
-        args: [],
-        prompts: () => 'pong',
-        workspaces: () => os.tmpdir(),
-      },
-      { PATH: dir, ULTRA_EXPECT: 'write' },
-    )
-    await driver.runNode((event) => events.push(event), new AbortController().signal, 'node-a', 1)
-    expect(events[0]).toMatchObject({ status: 'ok', body: 'pong' })
   })
 })

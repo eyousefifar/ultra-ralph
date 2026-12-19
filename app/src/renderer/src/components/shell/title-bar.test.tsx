@@ -2,8 +2,26 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { runInAction } from 'mobx'
 import { ThemeProvider } from '@/components/theme-provider'
 import { TitleBar } from './title-bar'
+import { graphStore } from '@/stores/graph-store'
 import { runStore } from '@/stores/run-store'
+import { hostStatus } from '@/stores/host-status'
 import { projectStore } from '@/stores/project-store'
+
+function seedAgent() {
+  graphStore.loadGraph({
+    nodes: [
+      {
+        id: 'node-test',
+        agent: 'zcode',
+        label: 'Test',
+        md: 'test.md',
+        purpose: 'Test agent.',
+        position: { x: 0, y: 0 },
+      },
+    ],
+    edges: [],
+  })
+}
 
 function renderBar() {
   const onNavigate = vi.fn()
@@ -16,6 +34,7 @@ function renderBar() {
 }
 
 afterEach(() => {
+  graphStore.loadGraph({ nodes: [], edges: [] })
   runStore.clearPersistenceError()
   projectStore.setPath(null)
   projectStore.resetCatalog()
@@ -25,7 +44,10 @@ afterEach(() => {
     runStore.running = false
     runStore.finished = false
     runStore.settledStatus = null
-    runStore.updateNotice = false
+    hostStatus.updateNotice = false
+    hostStatus.updateReady = false
+    hostStatus.updateDownloading = false
+    hostStatus.updateError = ''
     runStore.reviewOpen = false
   })
 })
@@ -93,6 +115,7 @@ test('the Run control reads Stop and cancels while a run is in flight', () => {
 
 test('Review returns to Graph and does not restart or clear the approval', () => {
   installUltra()
+  seedAgent()
   const start = vi.spyOn(runStore, 'start')
   runInAction(() => {
     runStore.reviewOpen = true
@@ -109,6 +132,7 @@ test('Review returns to Graph and does not restart or clear the approval', () =>
 
 test('Run goes to Graph and opens review', () => {
   installUltra()
+  seedAgent()
   const start = vi.spyOn(runStore, 'start')
   const { onNavigate } = renderBar()
   const button = screen.getByTestId('run-button')
@@ -119,6 +143,19 @@ test('Run goes to Graph and opens review', () => {
   expect(start).toHaveBeenCalledTimes(1)
   expect(onNavigate.mock.invocationCallOrder[0]).toBeLessThan(start.mock.invocationCallOrder[0]!)
   start.mockRestore()
+})
+
+test('a failed update download offers a retry instead of a stuck spinner', () => {
+  installUltra()
+  const download = vi.fn()
+  window.ultra = { ...window.ultra!, update: { download, install: () => {} } }
+  hostStatus.markUpdateFailed('download failed')
+  renderBar()
+  const retry = screen.getByTestId('update-error')
+  expect(retry).toHaveTextContent('Update failed — Retry')
+  fireEvent.click(retry)
+  expect(download).toHaveBeenCalledTimes(1)
+  expect(hostStatus.updateDownloading).toBe(true)
 })
 
 test('a recorded persistence-error is visible in the title bar and is not a run-error', () => {
@@ -252,6 +289,7 @@ test('live start without a project is refused with a visible start-error and doe
     project: { select: async () => null },
   }
   runStore.setLiveAvailability(true)
+  seedAgent()
   runStore.handleEvent({ kind: 'error', message: 'rearm' })
   projectStore.setPath(null)
   runStore.startLive({ nodes: [], edges: [] }, undefined, true)

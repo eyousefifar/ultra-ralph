@@ -6,10 +6,14 @@ import { studioStore } from '@/stores/studio-store'
 import { FileWindow } from './file-window'
 import { FilesPanel } from './files-panel'
 import { HarnessPane } from './harness-pane'
+import { PackageView } from './package/package-view'
+
+type StudioMode = 'agent' | 'workflows'
 
 export const StudioView = observer(function StudioView() {
   const selected = graphStore.selectedNodeIds.find((id) => graphStore.nodes.has(id))
   const agentId = selected ?? graphStore.order[0] ?? ''
+  const [mode, setMode] = useState<StudioMode>('agent')
   useEffect(() => {
     studioStore.focus(agentId)
   }, [agentId])
@@ -21,10 +25,34 @@ export const StudioView = observer(function StudioView() {
     return () => clearTimeout(timer)
   }, [tokens])
 
+  if (mode === 'workflows') {
+    return (
+      <div className="flex h-full min-h-0 flex-col">
+        <div className="flex items-center gap-2 border-b border-border px-3 py-2 text-[12px]">
+          <button type="button" data-testid="studio-mode-agent" className="text-primary" onClick={() => setMode('agent')}>
+            Agent
+          </button>
+          <span className="font-medium">Workflows</span>
+        </div>
+        <div className="min-h-0 flex-1">
+          <PackageView />
+        </div>
+      </div>
+    )
+  }
+
   if (!agentId) {
     return (
-      <div className="flex h-full items-center justify-center text-[13px] text-muted-foreground">
-        Add an agent on the graph to edit it here.
+      <div className="flex h-full min-h-0 flex-col">
+        <div className="flex items-center gap-2 border-b border-border px-3 py-2 text-[12px]">
+          <span className="font-medium">Agent</span>
+          <button type="button" data-testid="studio-mode-workflows" className="text-primary" onClick={() => setMode('workflows')}>
+            Workflows
+          </button>
+        </div>
+        <div className="flex flex-1 items-center justify-center text-[13px] text-muted-foreground">
+          Add an agent on the graph to edit it here.
+        </div>
       </div>
     )
   }

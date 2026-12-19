@@ -3,8 +3,8 @@ import { EmptyState } from './empty-state'
 
 test('names the surface and shows its empty-state copy', () => {
   render(<EmptyState surface="graph" />)
-  expect(screen.getByRole('heading')).toHaveTextContent('No graph yet')
-  expect(screen.getByTestId('empty-state')).toHaveTextContent(/create a node/i)
+  expect(screen.getByRole('heading')).toHaveTextContent('Empty canvas')
+  expect(screen.getByTestId('empty-state')).toHaveTextContent(/add an agent/i)
 })
 
 test('every surface has copy', () => {

@@ -1,29 +1,43 @@
 import { describe, expect, it } from 'vitest'
-import { resolveLiveRoute } from './live-routing'
+import { resolveLivePtyRoute } from './live-routing'
 
-describe('live route resolution (P9 groundwork)', () => {
-  it('per-agent command wins over the fallback', () => {
-    const route = resolveLiveRoute(
+const lookup = (found: Record<string, string>) => (bin: string) => found[bin] ?? null
+
+describe('live PTY route resolution', () => {
+  it('per-agent env command wins over the fallback', () => {
+    const route = resolveLivePtyRoute(
       { ULTRA_LIVE_CLI: '/bin/fallback', ULTRA_LIVE_CLI_ZCODE: '/bin/zcode' },
       'zcode',
+      lookup({}),
     )
-    expect(route).toEqual({ command: '/bin/zcode', args: [] })
+    expect(route).toEqual({ kind: 'pty', command: '/bin/zcode', args: [] })
   })
 
-  it('falls back to the generic command when no agent command exists', () => {
-    const route = resolveLiveRoute({ ULTRA_LIVE_CLI: '/bin/fallback' }, 'claude')
-    expect(route).toEqual({ command: '/bin/fallback', args: [] })
+  it('falls back to the generic env command when no agent command exists', () => {
+    const route = resolveLivePtyRoute({ ULTRA_LIVE_CLI: '/bin/fallback' }, 'claude', lookup({}))
+    expect(route).toEqual({ kind: 'pty', command: '/bin/fallback', args: [] })
   })
 
-  it('returns null when nothing is configured', () => {
-    expect(resolveLiveRoute({}, 'zcode')).toBeNull()
+  it('launches the installed TUI when no env route exists', () => {
+    const route = resolveLivePtyRoute({}, 'zcode', lookup({ droid: '/opt/homebrew/bin/droid' }))
+    expect(route).toEqual({ kind: 'pty', command: '/opt/homebrew/bin/droid', args: [] })
   })
 
-  it('parses quoted-free args lists deterministically', () => {
-    const route = resolveLiveRoute(
+  it('accepts the zcode fallback binary when droid is absent', () => {
+    const route = resolveLivePtyRoute({}, 'zcode', lookup({ zcode: '/usr/local/bin/zcode' }))
+    expect(route).toEqual({ kind: 'pty', command: '/usr/local/bin/zcode', args: [] })
+  })
+
+  it('reports missing when nothing is configured or installed', () => {
+    expect(resolveLivePtyRoute({}, 'zcode', lookup({}))).toEqual({ kind: 'missing' })
+  })
+
+  it('parses quoted-free env args deterministically', () => {
+    const route = resolveLivePtyRoute(
       { ULTRA_LIVE_CLI: '/bin/cli', ULTRA_LIVE_CLI_ARGS: '--json -p task' },
       'codex',
+      lookup({}),
     )
-    expect(route?.args).toEqual(['--json', '-p', 'task'])
+    expect(route).toEqual({ kind: 'pty', command: '/bin/cli', args: ['--json', '-p', 'task'] })
   })
 })

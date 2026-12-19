@@ -50,17 +50,18 @@ Schedule
 
 Live handoff, because there is no artifact file:
 
-- Sentence: the last non-empty transcript line, trimmed, at most 120 characters.
-- Body: the kept transcript, bounded by the ring below.
+- Sentence: the last meaningful transcript line after stripping CSI/OSC/DCS and non-newline controls, trimmed, at most 120 characters.
+- Body: the cleaned tail, bounded by the ring below.
+- A full-screen TUI (alternate buffer or screen clears) has no line transcript. The row says `harness session finished`; Execution keeps the last rendered xterm screen snapshot so a settled tab is not blank after the TUI exits.
 - Mock rows use `ULTRA.handoff` and the phase overrides. They do not parse a PTY.
 
 ## Current code
 
 The engine in `app/src/shared/run-host/run-engine.ts` scores gates, emits `gate-eval`, re-invokes a critique worker, skips `gates[].blocks`, and refuses replay that would bypass a gate. Live start refuses graphs that have gates (`app/src/run-host/main.ts`). Delete that behavior.
 
-Ports, `field-map`, `branch` `when`, fan-in reduce, and "join node-log lines into the next payload" (`completeAgent`, `inputsForNode`) decide a caller. Delete them. Do not replace them with a bus call. `docs/platform/agent-bus.md` is not this schedule.
+Ports, `field-map`, `branch` `when`, fan-in reduce, and "join node-log lines into the next payload" (`completeAgent`, `inputsForNode`) decide a caller. They are removed. Do not replace them with a bus call.
 
-`pty-driver.ts` completes on `@@ULTRA:DONE@@`, a clean exit after output, or `ultra_report`, then reads `ultra-output.md`. Missing file fails the node. Delete the sentinel, the payload file, and `ultra_report` completion. Keep spawn, bracketed paste, the quiet ready-gate, echo check, and kill.
+`pty-driver.ts` completes on a clean process exit after output. The sentinel, `ultra-output.md`, and `ultra_report` completion paths are removed. Keep spawn, bracketed paste, the quiet ready-gate, echo check, and kill.
 
 `timeline-view.tsx` and `log-table.tsx` are an event table with `dropped N`. Replace the table. `replay-eligibility.ts` filters gate bypass. Replace it with "any agent, mock only".
 
@@ -90,11 +91,13 @@ Confirm sends `ultra:run-start` with `{ graphPath, approved: true, transport }`.
 
 - Prompt for an agent is the Studio final form of the pinned frozen version (`03-studio.md`). No skill directory is materialized.
 - An env CLI route still spawns one PTY in that workspace. The prompt is the final form, delivered by bracketed paste. Do not put the previous agent's transcript in the prompt.
+- With no env route, an installed harness binary launches its TUI in the same PTY. The prompt is delivered by bracketed paste; completion is the process exit after output.
 - Completion of that paste path is the PTY's exit. Code 0 after the harness produced output completes the agent. Then spawn `order[at + 1]` if any.
 - The operator types `/exit` into the waiting terminal. The app does not scan the screen for a sentinel. The harness CLI's own quit is the completion.
-- With no env route, an installed CLI uses its driver. `droid exec` finishes when the process exits 0 and the last JSON line is a successful result. `grok agent stdio` finishes on the ACP stop reason, then the process group is killed. Codex and Claude speak only the fixture subset until those binaries are installed. The next agent starts only after the current driver reports the turn finished. Each agent gets its own pinned prompt.
+- Chat, Studio, and Memory use the headless protocol turns (`droid exec`, `grok agent stdio`, Codex/Claude/Gemini stream clients). Those turns do not create graph PTYs.
+- The next agent starts only after the current driver reports the turn finished. Each agent gets its own pinned prompt.
 - Stop sends the existing kill (`\x03`, 500 ms, process-group SIGTERM, SIGKILL, 2 s cap) to the waiting session only.
-- Retry: on failure, spawn the same agent again, up to 2 retries (3 starts total, the current `MAX_GATE_ATTEMPTS` number). Exhausted failure ends the run as `failed` on that agent and `queued` on the rest. It does not skip to the next agent. The review Limits line stays "retry ≤ 2".
+- Retry: on failure, spawn the same agent again, up to 2 retries (3 starts total, the current `MAX_ATTEMPTS` number). Exhausted failure ends the run as `failed` on that agent and `queued` on the rest. It does not skip to the next agent. The review Limits line stays "retry ≤ 2".
 - Mock player emits handoff rows on a short timer. It does not open a PTY. Checker-failed is a script in `app/fixtures/`, not a score.
 
 Session model to keep (`pty-registry.ts`):
@@ -124,7 +127,7 @@ Execution:
 - Mount one `TerminalView` for the visible live tab. Hidden settled tabs are buttons. Opening one attaches and replays the ring.
 - Do not construct xterm for `queued` or `skipped` agents, or for a mock fixture. Mock transcripts are text.
 - The form's submit writes to the PTY only when that tab is the waiting live agent. `/exit` is just that write. The driver observes process exit. Do not special-case the four characters in the renderer beyond focusing the next tab after the status event.
-- `getTerminalPool()` stays initialized at shell mount.
+- `getTerminalPool()` initializes when `ExecutionView` mounts. The byte channel subscription starts there; the run-host ring replays anything recorded before the tab opened. Do not initialize xterm for a surface that is not mounted.
 
 Mock confirm navigates to Timeline. Live confirm navigates to Execution. Navigation is the shell callback from `01-shell.md`, not a second router.
 
@@ -148,8 +151,8 @@ Do not add a terminal library. Do not add a log virtualizer for the handoff list
 Replace gate and usage scripts with handoff rows (sentence, body, status):
 
 - `app/fixtures/graph-run.json` becomes the happy mock: Source done, then each next agent waiting, then all done.
-- `gate-block.json` becomes checker-failed: Publish `skipped`.
-- `gate-pass.json` is not a live Checker success. Delete it or make it the finished fixture.
+- `checker-failed.json` is the checker-failed fixture: Publish `skipped`.
+- `finished.json` is the finished fixture.
 - `fanout-run.json` and burst usage fixtures leave. A slow one-agent fixture may stay.
 
 Delete or rewrite the suites that assert gates, ports, fan-out, usage pills, sentinel completion, or Apply:
@@ -174,7 +177,7 @@ This PR also removes `GraphDef` ports, reduce, gates, and edge kinds from `app/s
 
 - Do not write `ultra-output.md` or scan for `@@ULTRA:DONE@@`.
 - Do not pipe one agent's transcript into the next prompt.
-- Do not start `createLiveBus` or name a bus tool in the UI.
+- Do not add a caller, a bus tool, or a payload pipe between agents.
 - Do not record the run as a memory fact.
 - Do not auto-fail Checker on `/exit`.
 - Do not offer replay on a live run.

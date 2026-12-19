@@ -6,7 +6,7 @@ name: verify
 
 on:
   push:
-    branches: [main]
+    branches: [main, master]
   pull_request:
   workflow_dispatch:
 
@@ -39,3 +39,34 @@ jobs:
           name: test-results
           path: app/test-results
           if-no-files-found: ignore
+
+  linux-unit:
+    # The e2e baselines are macOS-cut, but typecheck/unit/build must also be
+    # green on Linux so platform regressions (native PTY, SQLite, imports) are
+    # caught before a release.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Unit tests
+        run: npm run test:unit
+      - name: Build
+        run: npm run build
+      - name: Install Xvfb
+        run: sudo apt-get update && sudo apt-get install -y xvfb
+      - name: E2E (headless X)
+        # The mac job owns the perf budget and the platform visual baselines.
+        # Linux runs the functional suite under Xvfb.
+        run: xvfb-run -a npm run test:e2e -- --grep-invert "40-node canvas"

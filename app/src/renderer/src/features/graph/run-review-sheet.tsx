@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button'
 import { graphStore } from '@/stores/graph-store'
 import { projectStore } from '@/stores/project-store'
 import { runStore } from '@/stores/run-store'
+import { hostStatus } from '@/stores/host-status'
 
 // Blocking pre-run review. One agent at a time. The run starts only after the checkbox.
 
@@ -22,6 +23,12 @@ export const RunReviewSheet = observer(function RunReviewSheet({
   const empty = nodes.length === 0
   const confirmDisabled = empty || !approved || (transport === 'live' && !liveOk)
   const confirmLabel = empty ? 'Add an agent before running' : nodes.length === 1 ? 'Run 1 agent' : `Run ${nodes.length} agents`
+  const missing = transport === 'live'
+    ? nodes.filter((node) => {
+        const status = hostStatus.harnessStatus[node.agent]
+        return status !== undefined && !status.found
+      })
+    : []
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
@@ -90,6 +97,18 @@ export const RunReviewSheet = observer(function RunReviewSheet({
             ? 'This opens the harness terminals. The run does not finish on its own.'
             : 'This plays the fixture.'}
         </p>
+
+        {!liveOk && (
+          <p data-testid="review-live-unavailable" className="text-[12px] text-muted-foreground">
+            Live is unavailable: install a supported harness CLI or set `ULTRA_LIVE_CLI`.
+          </p>
+        )}
+
+        {missing.length > 0 && (
+          <p data-testid="review-missing-harness" className="rounded-lg border border-status-orange/50 p-3 text-[12px] text-status-orange">
+            {`Missing harness: ${[...new Set(missing.map((node) => `${node.agent} (${hostStatus.harnessStatus[node.agent]?.binary ?? node.agent})`))].join(', ')}. The run fails when it reaches that agent.`}
+          </p>
+        )}
 
         <div className="rounded-lg border p-3 text-[13px]">
           <div className="mb-1 text-[11px] uppercase tracking-[0.06em] text-muted-foreground">Limits</div>

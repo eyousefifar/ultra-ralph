@@ -43,17 +43,30 @@ function runOverride(command: string, args: string[], prompt: string, signal: Ab
       }
     })
     child.on('error', (err) => reject(err))
+    child.stdin.on('error', () => {
+      /* the CLI may exit before reading stdin; the close handler is authoritative */
+    })
     child.on('close', () => {
       signal.removeEventListener('abort', stop)
       if (signal.aborted) reject(new HarnessTurnError('stopped'))
       else resolve(out)
     })
-    child.stdin.write(prompt)
-    child.stdin.end()
+    try {
+      child.stdin.write(prompt)
+      child.stdin.end()
+    } catch {
+      /* a closed stdin is not a turn failure; the child's exit decides */
+    }
   })
 }
 
 async function run(req: ChatHostStartT, signal: AbortSignal): Promise<void> {
+  // Codex and Gemini do not yet enforce a read-only turn. Chat must never run
+  // them with write access; they stay experimental for graph/Studio use.
+  if (req.agent === 'codex' || req.agent === 'gemini') {
+    finish(`${req.agent} is experimental and is not enabled for read-only chat turns.`, true)
+    return
+  }
   const route = resolveAgentRoute(process.env, req.agent)
   if (route.kind === 'missing') {
     finish(`${req.agent} is not installed. Nothing was written.`, true)

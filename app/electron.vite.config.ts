@@ -49,6 +49,11 @@ export default defineConfig({
     // via electron-vite's built-in handling (review 2026-09-01).
     build: {
       rollupOptions: {
+        input: {
+          index: resolve('src/preload/index.ts'),
+          // Sandboxed harness window bridge. No app API, no Node.
+          'harness-window': resolve('src/preload/harness-window.ts'),
+        },
         output: {
           format: 'cjs',
           entryFileNames: '[name].cjs',

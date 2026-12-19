@@ -88,8 +88,23 @@ export function terminalTheme(dark: boolean): ITheme {
   }
 }
 
+/** The last rendered screen, not the raw redraw stream. A TUI that exits from
+ *  the alternate buffer leaves xterm blank; this snapshot keeps what the
+ *  operator saw for the settled Execution tab. */
+export function screenText(term: Terminal, maxLines = 200): string {
+  const buffer = term.buffer.active
+  const lines: string[] = []
+  for (let y = 0; y < buffer.length; y += 1) {
+    lines.push((buffer.getLine(y)?.translateToString(true) ?? '').replace(/\s+$/, ''))
+  }
+  while (lines.length > 0 && lines[lines.length - 1] === '') lines.pop()
+  return lines.slice(-maxLines).join('\n').slice(-16_000)
+}
+
 class TerminalPool {
   private entries = new Map<string, PoolEntry>()
+  private snapshots = new Map<string, string>()
+  private snapshotAt = new Map<string, number>()
   private encoder = new TextEncoder()
   private initialized = false
 
@@ -190,6 +205,12 @@ class TerminalPool {
     this.tryWebgl(sessionId)
   }
 
+  /** Last non-empty rendered screen for a session. Survives close so a settled
+   *  tab can show the final frame after the CLI leaves the alternate screen. */
+  snapshotOf(sessionId: string): string {
+    return this.snapshots.get(sessionId) ?? ''
+  }
+
   /** Swap every live terminal to a freshly token-mapped theme. */
   applyTheme(dark: boolean): void {
     const theme = terminalTheme(dark)
@@ -206,6 +227,11 @@ class TerminalPool {
     if (entry === undefined) return
     this.entries.delete(sessionId)
     entry.disposed = true
+    const last = screenText(entry.term)
+    const previous = this.snapshots.get(sessionId) ?? ''
+    if (last.trim() !== '' && !(previous.length > 1_000 && last.length < previous.length / 3)) {
+      this.remember(sessionId, last)
+    }
     this.flushAck(sessionId, entry)
     const token = ptyStore.tokenOf(sessionId)
     if (token !== undefined) window.ultra?.pty?.detach(sessionId, token)
@@ -241,8 +267,37 @@ class TerminalPool {
     entry.term.write(next, () => {
       entry.pendingAck += next.byteLength
       if (entry.pendingAck >= ACK_FLUSH_BYTES) this.flushAck(sessionId, entry)
+      this.capture(sessionId, entry)
       this.drain(sessionId, entry)
     })
+  }
+
+  /** Throttled screen snapshot. The final alternate-screen clear must not erase
+   *  the frame the operator was just looking at. */
+  private capture(sessionId: string, entry: PoolEntry): void {
+    if (entry.disposed) return
+    const now = Date.now()
+    if (now - (this.snapshotAt.get(sessionId) ?? 0) < 100) return
+    const text = screenText(entry.term)
+    if (text.trim() === '') return
+    // A TUI often repaints its splash/logo while shutting down. Keep the richer
+    // conversation frame instead of replacing it with the tiny exit screen.
+    const previous = this.snapshots.get(sessionId) ?? ''
+    if (previous.length > 1_000 && text.length < previous.length / 3) return
+    this.remember(sessionId, text)
+  }
+
+  /** Bound the snapshot cache: a long-lived window can start many runs. */
+  private remember(sessionId: string, text: string): void {
+    if (!this.snapshots.has(sessionId) && this.snapshots.size >= 64) {
+      const oldest = this.snapshots.keys().next().value
+      if (oldest !== undefined) {
+        this.snapshots.delete(oldest)
+        this.snapshotAt.delete(oldest)
+      }
+    }
+    this.snapshotAt.set(sessionId, Date.now())
+    this.snapshots.set(sessionId, text)
   }
 
   private flushAck(sessionId: string, entry: PoolEntry): void {

@@ -104,25 +104,15 @@ scraping; Grok's screen-stability tier is the most expensive and stays last):
 
 Then:
 - `waiting_user` status badges from the adapters; operator-completion demotes to a fallback.
-- Gates: verdict extraction (checker verdict line convention) so `node-result` flows and the
-  refine loop works interactively; then re-enable gates in live runs. **This is the audit's
-  acceptance criterion for Phase D: a real gated multi-node graph runs end-to-end.**
-  (Phase E supersedes the verdict-line convention for bus-capable harnesses: checkers report
-  `{score}` via `ultra_report.data` — see agent-bus.md E5.)
 - Unattended per-node mode promoted from escape hatch to first-class: zcode `-p --json` /
   codex `approval_policy = "never"` — the PTY becomes the *watched* variant of an autonomous
   run, not the only mode.
 - **Exit:** real codex + grok + zcode end-to-end: prompt dispatched once → completion detected →
-  gate flow unchanged → transcript + workspace retention exactly as today.
+  transcript + workspace retention exactly as today.
 
-### Phase E — Agent bus (MCP interconnection) — E1 SHIPPED, E2–E5 in flight
-
-Agents see each other as MCP tools. The run-host brokers a per-run MCP server into every
-bus-enabled harness (`ultra_report` / `ultra_agents` / `ultra_consult`); structured results
-gain round-trip validation, agents call each other through brokered, observable, capped
-sibling sessions. Full research, verified harness matrix and decisions:
-[agent-bus.md](agent-bus.md). Shares the per-node harness-config machinery with Phase D —
-one config generator serves both detection events and bus registration.
+> Phase E (the MCP agent bus) was removed from the product. The historical research lives in
+> [../research/agent-bus-superseded.md](../research/agent-bus-superseded.md). The cockpit
+> schedule does not call siblings, pipe payloads, or evaluate gates in live runs.
 
 ## Non-goals for v1
 - Windows hardening beyond ConPTY smoke (node-pty Windows is historically rougher).

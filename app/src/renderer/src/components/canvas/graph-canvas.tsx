@@ -18,11 +18,14 @@ import {
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { graphStore } from '@/stores/graph-store'
+import { EmptyState } from '@/components/shell/empty-state'
 import { NODE_H, NODE_W } from './canvas-curve'
 import { flowEdgeTypes, FlowConnectionLine } from './flow-edge'
 import { agentNodeTypes } from './node-card'
 
-const MARKER = 'url(#ultra-arrow)'
+// xyflow wraps a bare marker id in url('#…') itself. Passing `url(...)` here
+// produced `url('#url(#ultra-arrow)')` and silently dropped every arrowhead.
+const MARKER = 'ultra-arrow'
 
 function isValidConnection(connection: Connection | Edge): boolean {
   return connection.source !== connection.target
@@ -35,16 +38,37 @@ function ZoomCluster() {
     void zoomTo(next, { duration: 0 })
   }
   return (
-    <Panel position="bottom-left">
-      <div data-testid="zoom-cluster" className="flex gap-1">
-        <button type="button" data-testid="zoom-in" className="no-drag" onClick={() => step(0.1)}>
+    <Panel position="bottom-left" className="ultra-zoom-panel">
+      <div data-testid="zoom-cluster" className="flex flex-col overflow-hidden rounded-[10px] border border-border bg-card">
+        <button
+          type="button"
+          data-testid="zoom-in"
+          aria-label="Zoom in"
+          title="Zoom in"
+          className="nodrag nopan flex h-7 w-7 items-center justify-center text-[13px] text-foreground hover:bg-secondary"
+          onClick={() => step(0.1)}
+        >
           +
         </button>
-        <button type="button" data-testid="zoom-out" className="no-drag" onClick={() => step(-0.1)}>
+        <button
+          type="button"
+          data-testid="zoom-out"
+          aria-label="Zoom out"
+          title="Zoom out"
+          className="nodrag nopan flex h-7 w-7 items-center justify-center border-t border-border text-[13px] text-foreground hover:bg-secondary"
+          onClick={() => step(-0.1)}
+        >
           −
         </button>
-        <button type="button" data-testid="zoom-reset" className="no-drag" onClick={() => void zoomTo(1, { duration: 0 })}>
-          1
+        <button
+          type="button"
+          data-testid="zoom-reset"
+          aria-label="Reset zoom"
+          title="Reset zoom"
+          className="nodrag nopan flex h-7 w-7 items-center justify-center border-t border-border text-[13px] text-foreground hover:bg-secondary"
+          onClick={() => void zoomTo(1, { duration: 0 })}
+        >
+          ⌂
         </button>
       </div>
     </Panel>
@@ -128,7 +152,10 @@ export const GraphCanvas = observer(function GraphCanvas() {
       <svg className="pointer-events-none absolute h-0 w-0" aria-hidden>
         <defs>
           <marker id="ultra-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-            <path d="M 0 0 L 10 5 L 0 10 z" fill="context-stroke" />
+            {/* `context-stroke` is not painted by Chromium's SVG marker
+                implementation; use the token directly so every edge keeps its
+                arrowhead in both themes. */}
+            <path d="M 0 0 L 10 5 L 0 10 z" style={{ fill: 'var(--accent-ink)' }} />
           </marker>
         </defs>
       </svg>
@@ -206,9 +233,24 @@ export const GraphCanvas = observer(function GraphCanvas() {
         defaultEdgeOptions={{ type: 'flow', reconnectable: false, selectable: true, focusable: false, markerEnd: MARKER }}
       >
         <Background variant={BackgroundVariant.Dots} gap={18} color="var(--text-3)" />
-        <MiniMap pannable={false} zoomable={false} />
+        <MiniMap
+          pannable={false}
+          zoomable={false}
+          className="ultra-minimap"
+          bgColor="var(--card)"
+          maskColor="var(--accent-soft)"
+          nodeColor={(node) => (node.selected ? 'var(--accent-ink)' : 'var(--text-3)')}
+          nodeStrokeColor="var(--border)"
+          nodeBorderRadius={2}
+          ariaLabel="Graph minimap"
+        />
         <ZoomCluster />
       </ReactFlow>
+      {graphStore.order.length === 0 && (
+        <div className="pointer-events-none absolute inset-0 z-[4]">
+          <EmptyState surface="graph" />
+        </div>
+      )}
     </div>
   )
 })

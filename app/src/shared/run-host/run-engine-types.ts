@@ -53,7 +53,7 @@ export interface RunEngine {
 export interface RunEngineOptions {
   runId?: string
   now?: () => number
-  /** Starts per agent, including the first. Default MAX_GATE_ATTEMPTS (3). */
+  /** Starts per agent, including the first. Default MAX_ATTEMPTS (3). */
   maxStarts?: number
   transport?: 'mock' | 'live'
   /** After cancel(), how long a driver may hold the run open (ms). */

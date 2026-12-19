@@ -51,6 +51,23 @@ export interface ChatApi {
   onTurn(listener: (notice: unknown) => void): () => void
 }
 
+export interface PackageCompileIssue {
+  file: string
+  field: string
+  message: string
+}
+
+/** Workflow package authoring. Main owns the root and all path checks. */
+export interface PackageApi {
+  open(): Promise<{ root: string } | { cancelled: true } | { refused: string }>
+  root(): Promise<{ root: string | null }>
+  close(): Promise<{ ok: true }>
+  list(): Promise<{ root: string; paths: string[] } | { refused: string }>
+  read(req: { path: string }): Promise<{ path: string; text: string } | { path: string; reason: string }>
+  write(req: { path: string; text: string; createOnly?: boolean }): Promise<{ ok: true; path: string } | { path: string; reason: string }>
+  compile(): Promise<{ ok: true; lock: unknown } | { ok: false; issues: PackageCompileIssue[] }>
+}
+
 /** Studio documents beside the open graph, and the harness session. */
 export interface StudioApi {
   read(): Promise<unknown>
@@ -119,7 +136,7 @@ export interface StateApi {
 /** Host configuration the renderer may read (never CLI commands themselves). */
 export interface ConfigApi {
   /** Live mode is offered when any CLI route is configured host-side. */
-  liveConfig(): Promise<{ available: boolean }>
+  liveConfig(): Promise<{ available: boolean; harnesses?: Array<{ agent: string; binary: string; found: boolean; path: string | null; source: 'env' | 'path' }> }>
   /** The harness's own model catalog (fetched by the run-host per agent).
    *  `unavailable` carries a readable reason when nothing could be fetched.
    *  Optional so incomplete test mocks still typecheck; production sets it. */
@@ -127,6 +144,12 @@ export interface ConfigApi {
     models: Array<{ id: string; displayName?: string; isDefault?: boolean }>
     unavailable?: string
   }>
+}
+
+/** Update lifecycle actions. Optional so incomplete test mocks still typecheck. */
+export interface UpdateApi {
+  download(): void
+  install(): void
 }
 
 /** PTY sessions (docs/platform/pty-engine.md): the run-host owns them; the
@@ -159,9 +182,13 @@ export interface PreloadApi {
   readonly state: StateApi
   readonly config: ConfigApi
   /** Optional so incomplete test mocks still typecheck; production always sets it. */
+  readonly update?: UpdateApi
+  /** Optional so incomplete test mocks still typecheck; production always sets it. */
   readonly project?: ProjectApi
   /** Optional so incomplete test mocks still typecheck; production always sets it. */
   readonly graph?: GraphApi
+  /** Optional so incomplete test mocks still typecheck; production always sets it. */
+  readonly package?: PackageApi
   readonly studio?: StudioApi
   readonly chat?: ChatApi
   /** Optional so incomplete test mocks still typecheck; production always sets it. */

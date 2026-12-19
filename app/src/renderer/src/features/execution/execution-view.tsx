@@ -80,7 +80,16 @@ export const ExecutionView = observer(function ExecutionView() {
 
       <div className="min-h-0 flex-1">
         {session ? (
-          <TerminalView key={session.sessionId} sessionId={session.sessionId} />
+          waiting ? (
+            <TerminalView key={session.sessionId} sessionId={session.sessionId} />
+          ) : (
+            <pre
+              data-testid="term-screen"
+              className="h-full overflow-auto whitespace-pre-wrap rounded-lg border bg-background p-3 font-mono text-[12px]"
+            >
+              {getTerminalPool().snapshotOf(session.sessionId) || selected.body || 'The harness session finished.'}
+            </pre>
+          )
         ) : (
           <pre data-testid="term-mock" className="h-full overflow-auto whitespace-pre-wrap rounded-lg border bg-background p-3 font-mono text-[12px]">
             {[selected.body, runStore.echoes[selected.id]].filter((part) => part && part !== '').join('\n')}

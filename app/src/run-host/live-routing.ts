@@ -1,24 +1,32 @@
+import { resolveHarnessCommand, type RouteEnv, type WhichFn } from './harness/resolve'
+
+export type { RouteEnv }
+
 /**
- * Per-provider CLI routing (P9 groundwork): the run host resolves each node's
- * agent kind to a configured command. Configuration comes from the environment
- * (set by the host operator), never from the renderer.
- *
- * Resolution order: ULTRA_LIVE_CLI_<AGENT> → ULTRA_LIVE_CLI → none.
+ * Graph-run routing. A live graph node always gets a PTY: an explicit env
+ * override wins, otherwise the installed harness TUI is launched. Headless
+ * protocol turns live in harness/resolve.ts and are used only by Chat/Studio/
+ * Memory.
  */
+
 export interface LiveRoute {
   command: string
   args: string[]
 }
 
-export type RouteEnv = Record<string, string | undefined>
+export type LiveAgentRoute = ({ kind: 'pty' } & LiveRoute) | { kind: 'missing' }
 
-const argsOf = (raw: string | undefined): string[] =>
-  (raw ?? '').split(' ').filter(Boolean)
+const argsOf = (raw: string | undefined): string[] => (raw ?? '').split(' ').filter(Boolean)
 
-export function resolveLiveRoute(env: RouteEnv, agent: string): LiveRoute | null {
+export function resolveLivePtyRoute(env: RouteEnv, agent: string, lookup?: WhichFn): LiveAgentRoute {
   const specific = env[`ULTRA_LIVE_CLI_${agent.toUpperCase()}`]
-  if (specific) return { command: specific, args: argsOf(env[`ULTRA_LIVE_CLI_ARGS_${agent.toUpperCase()}`]) }
-  const fallback = env.ULTRA_LIVE_CLI
-  if (fallback) return { command: fallback, args: argsOf(env.ULTRA_LIVE_CLI_ARGS ?? '') }
-  return null
+  if (specific) {
+    return { kind: 'pty', command: specific, args: argsOf(env[`ULTRA_LIVE_CLI_ARGS_${agent.toUpperCase()}`]) }
+  }
+  if (env.ULTRA_LIVE_CLI) {
+    return { kind: 'pty', command: env.ULTRA_LIVE_CLI, args: argsOf(env.ULTRA_LIVE_CLI_ARGS) }
+  }
+  const resolved = resolveHarnessCommand(agent, env as NodeJS.ProcessEnv, lookup)
+  if (!resolved) return { kind: 'missing' }
+  return { kind: 'pty', command: resolved.command, args: [] }
 }

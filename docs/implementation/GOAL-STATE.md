@@ -3,12 +3,48 @@
 Chat memory is stale. This file is the progress record. Rewrite it after every slice transition. Do not delete a section.
 
 ```yaml
-slice: chat
+slice: stabilize
 status: pass
 implementer_id: parent
 reviewer_id:
-updated: 2026-11-18
+updated: 2026-12-09
 ```
+
+## Stabilization pass — 2026-12-09
+
+The cockpit decision is locked: human-in-the-loop, visible PTYs for graph runs,
+no bus, no gates in live runs, no autonomous handoff. The dead bus and its
+contracts/bridge/tests were removed. The README now describes the shipped
+product.
+
+Verification (parent, from `app/`):
+
+| Command | Exit |
+| --- | --- |
+| `npm run typecheck` | 0 |
+| `npm run ratchet` | 0 — 259 files, 0 ts-expect-error |
+| `npm run test:unit` | 0 — 64 suites, 289 passed |
+| `npm run build` | 0 |
+| `npm run test:e2e` | 0 — 41 passed, 11 skipped (visual gate is opt-in; packaged smoke skips without a build) |
+
+Changes in this pass:
+
+- Graph live runs always use a PTY. Env routes still win; installed harnesses
+  launch their TUI. Headless turns remain for Chat/Studio/Memory.
+- Mock fixtures are packaged as `resources/fixtures/` and resolved without
+  `process.cwd()`.
+- Harness discovery broadens PATH from the login shell and common install
+  locations; tests stay hermetic (`ULTRA_TEST=1` skips broadening).
+- Claude read turns no longer bypass permissions; Claude prompts go through
+  stdin. Codex/Gemini are blocked for read-only Chat until verified.
+- Run is disabled on an empty canvas; the palette can still open the review
+  sheet to show the empty state.
+- Update lifecycle now offers Download and Restart-to-install.
+- Heavy surfaces (xterm, CodeMirror, memory canvas) are lazy-loaded.
+- Visual frame baselines are opt-in (`npm run test:e2e:visual`). Linux
+  baselines were regenerated from the current UI; macOS baselines are
+  platform-specific and must be generated on a Mac.
+
 
 ## Evidence
 
@@ -23,6 +59,7 @@ Record `pending`, `running`, or `pass`. On `pass`, paste the command and the exi
 | memory | pass | `cd app && npm run typecheck && npm run test:unit` | 0 |
 | finish | pass | `cd app && npm run verify` | 0 |
 | chat | pass | `cd app && npm run typecheck && npm run test:unit` | 0 |
+| stabilize | pass | `cd app && npm run verify` | 0 |
 
 ## Blocker
 
@@ -248,3 +285,5 @@ none
  app/tsconfig.node.json                             |   2 +
  181 files changed, 4317 insertions(+), 14720 deletions(-)
 ```
+
+- 2026-12-09: Stabilization pass. Cockpit thesis locked; dead agent bus removed; graph live runs always PTY; fixtures packaged; harness discovery broadened; Claude read turns no longer bypass permissions; update download/install wired; heavy surfaces lazy-loaded. Parent ran `cd app && npm run verify` exit 0. Unit 64 suites / 289 passed. Source e2e 41 passed, 11 skipped (visual gate opt-in; packaged smoke skips without a build; Linux baselines regenerated). No design/ui changes.

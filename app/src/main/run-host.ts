@@ -1,4 +1,4 @@
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import fs from 'node:fs'
 import { app, ipcMain, powerSaveBlocker, utilityProcess, type BrowserWindow } from 'electron'
 import { Value } from '@sinclair/typebox/value'
@@ -6,7 +6,11 @@ import { Type } from '@sinclair/typebox'
 import { HostMessage, RendererStartRequest, type RendererStartRequestT } from '../shared/contracts/protocol'
 import { PtyControlRequest, PtyDataNotice, type PtySessionNoticeT } from '../shared/contracts/pty'
 import { ModelsNotice } from '../shared/contracts/models'
+import { UiHostRequest, type UiHostRequestT } from '../shared/contracts/ui-ipc'
+import type { HarnessWindowHost } from './harness-window/host'
+import { createUiHostRelay } from './workflow/ui-relay'
 import { isSafeGraphName } from './project-catalog'
+import { resolveFixturePath } from './mock-fixtures'
 import { createRunHostLifecycle, hostExitNotice } from './run-host-lifecycle'
 import { selectedProjectDir, type PersistedStateT } from './persistence'
 import { createRunEventBuffer } from './run-host-replay'
@@ -32,10 +36,32 @@ let powerBlockerId: number | null = null
 const pendingModelRequests = new Map<number, { resolve: (v: { models: Array<{ id: string; displayName?: string; isDefault?: boolean }>; unavailable?: string }) => void; timer: ReturnType<typeof setTimeout> }>()
 let nextModelReqId = 1
 let projectOf: () => PersistedStateT | null = () => null
+let uiHost: HarnessWindowHost | null = null
 
 /** Main owns the project directory. The renderer start payload does not. */
 export function setRunHostProject(getter: () => PersistedStateT | null): void {
   projectOf = getter
+}
+
+/** Main owns the sandboxed harness-window host; run-host only relays requests. */
+export function setHarnessWindowHost(host: HarnessWindowHost | null): void {
+  uiHost = host
+}
+
+async function relayUiRequest(msg: UiHostRequestT): Promise<void> {
+  const host = uiHost
+  if (host === null) {
+    child?.postMessage({
+      kind: 'ui-host-response',
+      reqId: msg.reqId,
+      error: { code: 'host_error', message: 'ui host is not ready' },
+    })
+    return
+  }
+  const relay = createUiHostRelay(host, (response) => {
+    child?.postMessage(response)
+  })
+  await relay(msg)
 }
 
 /** The agent kinds the models channel accepts — mirrors AgentKind without
@@ -127,14 +153,18 @@ function sendHostNotice(message: string): void {
 
 function forkHost(): void {
   const generation = lifecycle.generation
-  // Agent-bus bridge (docs/platform/agent-bus.md): packaged = extraResources; dev = repo tree.
-  const bridge = app.isPackaged ? join(process.resourcesPath, 'ultra-mcp-bridge.cjs') : join(import.meta.dirname, '..', '..', 'resources', 'ultra-mcp-bridge.cjs')
-  child = utilityProcess.fork(join(import.meta.dirname, 'run-host.cjs'), [], { env: { ...process.env, ULTRA_BUS_BRIDGE: bridge } })
+  child = utilityProcess.fork(join(import.meta.dirname, 'run-host.cjs'), [], { env: { ...process.env } })
   lifecycle.markSpawned()
 
   child.on('message', (msg) => {
     // Generation fence: late messages from a dead utility are dropped.
     if (!lifecycle.isCurrentGeneration(generation)) return
+    // Harness-window requests stay off the run firehose. Main owns the real
+    // BrowserWindow; run-host only asks for open/update/wait/screenshot/close.
+    if (Value.Check(UiHostRequest, msg)) {
+      void relayUiRequest(msg)
+      return
+    }
     // Model-catalog replies: reqId-correlated, resolved against the pending
     // invoke — utility→main only, never the renderer firehose.
     if (Value.Check(ModelsNotice, msg)) {
@@ -186,6 +216,7 @@ function forkHost(): void {
     const runWasActive = lifecycle.runActive
     const outcome = lifecycle.onHostExit(Date.now())
     child = null
+    uiHost?.closeAll()
     resetPtySessions()
     if (shuttingDown) {
       shutdownDone?.()
@@ -250,8 +281,19 @@ function bindIpc(): void {
       return
     }
     const fixturePath = request.transport === 'mock'
-      ? resolve(process.cwd(), 'fixtures', request.fixture ?? 'graph-run.json')
+      ? resolveFixturePath(request.fixture ?? 'graph-run.json', {
+          packaged: app.isPackaged,
+          resourcesPath: process.resourcesPath,
+          appPath: app.getAppPath(),
+          cwd: process.cwd(),
+          exists: (file) => fs.existsSync(file),
+        })
       : undefined
+    if (request.transport === 'mock' && fixturePath === null) {
+      lifecycle.markRunSettled()
+      sendHostNotice('mock fixture is not available')
+      return
+    }
     try {
       child.postMessage({
         kind: 'start-run',
@@ -329,6 +371,7 @@ export function retargetRunHost(win: BrowserWindow): void {
  *  utility can never block app exit). */
 export function requestRunHostShutdown(done: () => void): void {
   shuttingDown = true
+  uiHost?.closeAll()
   if (restartTimer !== null) {
     clearTimeout(restartTimer)
     restartTimer = null

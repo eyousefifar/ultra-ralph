@@ -10,7 +10,8 @@ export type ReviewNav = (tab: 'timeline' | 'execution') => void
 
 /** The Run control opens review. The checkbox starts cleared. Rows already on screen stay. */
 export function openReview(store: RunStore): void {
-  if (!store.canRun) return
+  // The palette can open the sheet on an empty canvas; its confirm stays
+  // disabled. The title-bar Run control is the path that requires canRun.
   runInAction(() => {
     if (!store.reviewOpen) {
       store.phaseBeforeReview = store.phase

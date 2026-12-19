@@ -79,7 +79,7 @@ ShellLayout
 - `TitleBar` does not call `useTheme` and does not read token or cost getters. Those getters change on usage events.
 - Hide review with `hidden` (and the prototype's `[hidden] { display: none !important }` equivalent, a Tailwind `hidden` class). Do not unmount it when leaving Graph, or the approval checkbox resets. Do not leave it visible on other surfaces.
 - Palette Escape wins over the review sheet's window Escape listener.
-- Boot effect stays: `initRunChannel`, `ptyStore.init`, `getTerminalPool().init`, then `hydratePersistedState` and only afterwards `watchPersistedState`.
+- Boot effect stays: `initRunChannel`, `ptyStore.init`, then `hydratePersistedState` and only afterwards `watchPersistedState`. The xterm pool is lazy: `ExecutionView` calls `getTerminalPool().init()` when the surface mounts, and the run-host ring replays the session bytes.
 
 Project menu contents, since the prototype's three rows are fixture text:
 

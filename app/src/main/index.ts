@@ -1,12 +1,14 @@
 import { join } from 'node:path'
-import { app, BrowserWindow, dialog, ipcMain, nativeTheme } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme, protocol } from 'electron'
 import fs from 'node:fs'
 import { Value } from '@sinclair/typebox/value'
 import { Type } from '@sinclair/typebox'
 import { UpdateDownloadedNotice } from '../shared/contracts/protocol'
-import { harnessInstalled } from '../run-host/harness/resolve'
-import { startRunHost, requestRunHostShutdown, setRunHostProject } from './run-host'
+import { HarnessWindowHost } from './harness-window/host'
+import { registerHarnessProtocol, registerHarnessScheme } from './harness-window/protocol'
+import { startRunHost, requestRunHostShutdown, setHarnessWindowHost, setRunHostProject } from './run-host'
 import { startMemoryHost, requestMemoryHostShutdown } from './memory-host'
+import { installHarnessPath, listHarnesses } from './harness-paths'
 import { saveState, acceptRendererState, createCoalescingWriter, sendPersistenceNotice, PersistedState, type PersistedStateT } from './persistence'
 import { loadWorkingState, rememberSelectedProject } from './project-catalog'
 import { registerProjectCatalog } from './project-catalog-ipc'
@@ -16,14 +18,14 @@ import { registerStudioFiles } from './studio-file'
 import { registerStudioIpc, setStudioProject } from './studio-ipc'
 import { registerChatFiles } from './chat-file'
 import { registerChatIpc } from './chat-ipc'
+import { registerWorkflowPackageIpc } from './workflow/package-ipc'
 import { createQuitCoordinator } from './quit-coordinator'
 
-// Live mode is offered when an env CLI route is set, or when droid, grok,
-// codex, claude, or gemini is on PATH. The env route still wins at spawn.
+// Live mode is offered when an env CLI route is set, or when a supported
+// harness binary is on the broadened PATH. The env route still wins at spawn.
 ipcMain.handle('ultra:live-config', () => {
-  const env = process.env
-  const perAgent = Object.keys(env).some((k) => k.startsWith('ULTRA_LIVE_CLI_'))
-  return { available: Boolean(env.ULTRA_LIVE_CLI) || perAgent || harnessInstalled(env) }
+  const harnesses = listHarnesses(process.env)
+  return { available: harnesses.some((harness) => harness.found), harnesses }
 })
 
 const SelectedProjectPath = Type.String({ minLength: 1, maxLength: 4096 })
@@ -57,12 +59,18 @@ ipcMain.handle('ultra:project-select', async (event) => {
 let lastAcceptedState: PersistedStateT | null = null
 
 let updateFeedConfigured = false
+type UpdaterHandle = {
+  downloadUpdate: () => Promise<unknown>
+  quitAndInstall: (isSilent?: boolean, isForceRunAfter?: boolean) => void
+}
+let updater: UpdaterHandle | null = null
 function initAutoUpdater(): void {
   if (updateFeedConfigured) return
   updateFeedConfigured = true
   try {
     // lazy require: electron-updater is only meaningful in packaged builds
     const { autoUpdater } = require('electron-updater') as typeof import('electron-updater')
+    updater = autoUpdater
     autoUpdater.autoDownload = false
     // Release/verification override: point the feed at any endpoint (e.g. a
     // local static server for the update-lifecycle check) without code edits.
@@ -88,6 +96,15 @@ function initAutoUpdater(): void {
     autoUpdater.on('download-progress', (progress: { percent: number }) => {
       console.log(`[updater] download-progress: ${Math.round(progress.percent)}%`)
     })
+    autoUpdater.on('error', (err: Error) => {
+      const message = String(err).slice(0, 300)
+      console.error('[updater] error (non-fatal):', message)
+      // A failed download must release the title-bar chip: otherwise it stays
+      // on "Downloading update…" for the life of the window.
+      for (const win of BrowserWindow.getAllWindows()) {
+        win.webContents.send('ultra:event', { kind: 'update-error', message })
+      }
+    })
     autoUpdater.on('update-downloaded', (info: { version: string }) => {
       console.log(`[updater] update-downloaded: ${info.version} — staged for install on quit`)
       const notice = { kind: 'update-downloaded' as const, version: info.version }
@@ -104,6 +121,17 @@ function initAutoUpdater(): void {
     console.error('[updater] initialization failed (non-fatal):', err)
   }
 }
+
+// Update lifecycle: the renderer offers Download and Restart-to-install. The
+// updater is only initialized in packaged builds, so these are no-ops in dev.
+ipcMain.on('ultra:update-download', () => {
+  void updater?.downloadUpdate().catch((err: unknown) => {
+    console.error('[updater] download failed:', String(err).slice(0, 300))
+  })
+})
+ipcMain.on('ultra:update-install', () => {
+  updater?.quitAndInstall()
+})
 
 // Test-mode surface (docs/platform/e2e-testing.md). Gated on unpackaged builds so a
 // stray env var can never flip a shipped app into harness mode (review 2026-09-01).
@@ -132,6 +160,7 @@ registerGraphFiles(catalogDeps)
 registerProjectFiles(catalogDeps)
 registerStudioFiles(catalogDeps)
 registerChatFiles(catalogDeps)
+registerWorkflowPackageIpc()
 setStudioProject(() => catalogDeps.getState())
 setRunHostProject(() => catalogDeps.getState())
 registerStudioIpc()
@@ -190,8 +219,14 @@ ipcMain.on('ultra:state-flush', (event, payload: unknown) => {
   event.returnValue = outcome.accepted
 })
 
-if (TEST_MODE) app.disableHardwareAcceleration()
+// Harness mode disables hardware acceleration on macOS for deterministic
+// frame captures. On Linux/X11 that disables the compositor entirely: rAF
+// never fires and Playwright cannot click or screenshot, so leave GPU on there.
+if (TEST_MODE && process.platform === 'darwin') app.disableHardwareAcceleration()
 if (USER_DATA) app.setPath('userData', USER_DATA)
+
+// The custom scheme must be registered before app ready and exactly once.
+registerHarnessScheme(protocol)
 
 // Renderer media queries do not track nativeTheme in Electron 43 (probed 2026-09-01:
 // themeSource flips main while renderer matchMedia never re-evaluates, even across
@@ -264,6 +299,19 @@ function createWindow(): BrowserWindow {
 }
 
 void app.whenReady().then(() => {
+  // Broaden PATH before the window loads and before run-host is forked: a
+  // packaged macOS app does not inherit the login shell's PATH.
+  installHarnessPath()
+  // Custom protocol handler and the window host must exist before the first
+  // workflow step can ask for a harness-authored UI window.
+  registerHarnessProtocol(protocol)
+  const uiHost = new HarnessWindowHost({
+    artifactDir: join(USER_DATA ?? app.getPath('userData'), 'ui-artifacts'),
+  })
+  setHarnessWindowHost(uiHost)
+  // Test-only handle for the Playwright harness-window integration. The page
+  // never sees it; it exists only in the main process under ULTRA_TEST=1.
+  if (TEST_MODE) Reflect.set(globalThis, '__ultraHarnessHost', uiHost)
   createWindow()
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()

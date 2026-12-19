@@ -1,14 +1,51 @@
 import { observer } from 'mobx-react-lite'
 import { runStore } from '@/stores/run-store'
+import { hostStatus } from '@/stores/host-status'
 
-/** The four title-bar notices. Does not read token or cost getters. */
+/** The title-bar notices. Does not read token or cost getters. */
 export const StatusChips = observer(function StatusChips() {
   return (
     <>
-      {runStore.updateNotice && (
-        <span data-testid="update-notice" className="rounded-full border border-border px-2 py-0.5 text-xs text-muted-foreground">
-          Update available
-        </span>
+      {hostStatus.updateNotice && (
+        hostStatus.updateReady ? (
+          <button
+            type="button"
+            data-testid="update-notice"
+            className="rounded-full border border-border px-2 py-0.5 text-xs text-muted-foreground hover:text-foreground"
+            onClick={() => window.ultra?.update?.install()}
+          >
+            Update ready — Restart
+          </button>
+        ) : hostStatus.updateError !== '' ? (
+          <button
+            type="button"
+            data-testid="update-error"
+            title={hostStatus.updateError}
+            className="rounded-full border border-status-red/50 px-2 py-0.5 text-xs text-status-red hover:text-foreground"
+            onClick={() => {
+              hostStatus.beginUpdateDownload()
+              window.ultra?.update?.download()
+            }}
+          >
+            Update failed — Retry
+          </button>
+        ) : hostStatus.updateDownloading ? (
+          <span data-testid="update-notice" className="rounded-full border border-border px-2 py-0.5 text-xs text-muted-foreground">
+            Downloading update…
+          </span>
+        ) : (
+          <button
+            type="button"
+            data-testid="update-notice"
+            className="rounded-full border border-border px-2 py-0.5 text-xs text-muted-foreground hover:text-foreground"
+            onClick={() => {
+              hostStatus.beginUpdateDownload()
+              window.ultra?.update?.download()
+            }}
+          >
+            Update available
+          </button>
+        )
       )}
       {runStore.persistenceError !== '' && (
         <span

@@ -64,27 +64,6 @@ export const RunEvent = Type.Union([
     /** Host-observed ack horizon at settlement. */
     ackedThrough: Type.Integer({ minimum: 0 }),
   }, { additionalProperties: false }),
-  /** Kept so the agent-bus unit tests still typecheck. The run schedule does not emit this. */
-  Type.Object({
-    ...Envelope,
-    type: Type.Literal('node-report'),
-    nodeId: NodeId,
-    summary: Type.String({ minLength: 1, maxLength: 8_000 }),
-    data: Type.Optional(Type.Unknown()),
-    source: Type.Union([Type.Literal('bus'), Type.Literal('file')]),
-  }, { additionalProperties: false }),
-  /** Kept so the agent-bus unit tests still typecheck. The run schedule does not emit this. */
-  Type.Object({
-    ...Envelope,
-    type: Type.Literal('node-consult'),
-    consultId: Type.String({ minLength: 1, maxLength: 64 }),
-    nodeId: NodeId,
-    agent: NodeId,
-    status: Type.Union([Type.Literal('running'), Type.Literal('ok'), Type.Literal('failed'), Type.Literal('cancelled')]),
-    childSessionId: Type.Optional(Type.String({ pattern: '^pty-[a-z0-9-]+$' })),
-    question: Type.String({ minLength: 1, maxLength: 8_000 }),
-    detail: Type.Optional(Type.String({ maxLength: 300 })),
-  }, { additionalProperties: false }),
 ])
 
 export type RunEventT = Static<typeof RunEvent>
@@ -116,7 +95,7 @@ export const RunSummary = Type.Object(
 export type RunSummaryT = Static<typeof RunSummary>
 
 /** Same agent, at most 2 retries (3 starts). */
-export const MAX_GATE_ATTEMPTS = 3
+export const MAX_ATTEMPTS = 3
 
 export const DriverEvent = Type.Object({
   type: Type.Literal('node-status'),

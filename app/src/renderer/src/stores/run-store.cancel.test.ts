@@ -1,4 +1,5 @@
 import { runStore } from './run-store'
+import { hostStatus } from './host-status'
 
 describe('run store — cancel an in-flight run (inv.run.cancel)', () => {
   it('asks the run channel to abort the current run without touching settlement', () => {
@@ -42,7 +43,17 @@ describe('run store — cancel an in-flight run (inv.run.cancel)', () => {
   it('an update-downloaded notice never falsifies run state', () => {
     runStore.handleEvent({ runId: 'run-upd', seq: 1, at: 1725300000000, type: 'run-started' })
     runStore.handleEvent({ kind: 'update-downloaded', version: '0.1.1' })
-    expect(runStore.updateNotice).toBe(true)
+    expect(hostStatus.updateNotice).toBe(true)
+    expect(runStore.errorMessage).toBe('')
+    expect(runStore.running).toBe(true)
+  })
+
+  it('an update-error notice clears the download spinner and preserves run state', () => {
+    runStore.handleEvent({ runId: 'run-upderr', seq: 1, at: 1725300000000, type: 'run-started' })
+    hostStatus.beginUpdateDownload()
+    runStore.handleEvent({ kind: 'update-error', message: 'download failed' })
+    expect(hostStatus.updateDownloading).toBe(false)
+    expect(hostStatus.updateError).toBe('download failed')
     expect(runStore.errorMessage).toBe('')
     expect(runStore.running).toBe(true)
   })

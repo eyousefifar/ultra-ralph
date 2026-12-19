@@ -1,7 +1,7 @@
 {
   "fileLines": {
     "src/renderer/src/stores/live-graph.test.ts": 59,
-    "src/renderer/src/stores/run-store.ts": 234,
+    "src/renderer/src/stores/run-store.ts": 232,
     "src/renderer/src/stores/graph-store.ts": 249,
     "src/shared/run-host/run-engine.ts": 208
   },

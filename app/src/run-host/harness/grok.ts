@@ -1,5 +1,6 @@
 import os from 'node:os'
 import path from 'node:path'
+import type { McpServerConfig } from '../../shared/harness/mcp'
 import { attachAcp, permissionResult } from './acp'
 import { HarnessTurnError, killGroup, spawnOwned } from './spawn'
 
@@ -43,6 +44,8 @@ export async function runGrok(input: {
   env?: NodeJS.ProcessEnv
   timeoutMs: number
   onText?: (chunk: string) => void
+  /** Per-run MCP servers registered into the ACP session. */
+  mcpServers?: McpServerConfig[]
 }): Promise<string> {
   const socketPath = path.join(os.tmpdir(), `ultra-grok-${process.pid}-${Date.now()}.sock`)
   const { child, done } = spawnOwned(
@@ -79,7 +82,11 @@ export async function runGrok(input: {
     )) as InitResult
     const methodId = authMethod(init, input.env ?? process.env)
     if (methodId) await acp.request('authenticate', { methodId }, 30_000)
-    const created = (await acp.request('session/new', { cwd: input.cwd, mcpServers: [] }, 60_000)) as NewSession
+    const created = (await acp.request(
+      'session/new',
+      { cwd: input.cwd, mcpServers: input.mcpServers ?? [] },
+      60_000,
+    )) as NewSession
     const sessionId = created.sessionId
     if (!sessionId) throw new HarnessTurnError('grok did not open a session')
     const requested = input.model.trim()

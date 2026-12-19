@@ -39,7 +39,7 @@ describe('InspectorPanel', () => {
     const b = graphStore.addNode({ label: 'Beta' })!
     graphStore.select([a, b], [])
     render(<InspectorPanel />)
-    expect(screen.getByTestId('inspector-multi')).toHaveTextContent('2 selected')
+    expect(screen.getByTestId('inspector-multi')).toHaveTextContent('2 agents · 0 connections')
     expect(screen.queryByTestId('inspector-agent')).not.toBeInTheDocument()
   })
 

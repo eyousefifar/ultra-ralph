@@ -49,6 +49,10 @@ test('40-node canvas keeps p95 frame time under 33ms while panning', async ({ wi
   }
   await expect(win.locator('.react-flow__node')).toHaveCount(40)
 
+  // Let the initial layout settle before sampling; the first frames after
+  // mounting 40 nodes are not representative of steady-state panning.
+  await win.waitForTimeout(300)
+
   // sample ~2s of rAF deltas while the viewport is panned programmatically
   const samples = await win.evaluate(
     async () =>
@@ -60,10 +64,11 @@ test('40-node canvas keeps p95 frame time under 33ms while panning', async ({ wi
           deltas.push(now - last)
           last = now
           frames++
-          if (frames < 120) requestAnimationFrame(step)
+          if (frames < 180) requestAnimationFrame(step)
           else resolve(deltas)
         }
-        requestAnimationFrame(step)
+        // two warm-up frames
+        requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(step)))
         // continuous pan: scroll the pane via wheel events while rAF samples
         const pane = document.querySelector('.react-flow__viewport')?.parentElement ?? document.body
         let x = 0

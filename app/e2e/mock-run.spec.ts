@@ -85,7 +85,7 @@ test.describe.serial(() => {
     await seedProject(win)
     await loadPipeline(win)
     await win.evaluate(() => {
-      ;(window as unknown as { __ultraTest?: { startFixture(name: string): void } }).__ultraTest?.startFixture('gate-block.json')
+      ;(window as unknown as { __ultraTest?: { startFixture(name: string): void } }).__ultraTest?.startFixture('checker-failed.json')
     })
     await expect.poll(async () => (await stats(win))?.phase, { timeout: 15_000 }).toBe('checker-failed')
     await win.getByTestId('rail-timeline').click()
@@ -109,7 +109,7 @@ test('stop while the mock is waiting kills only that agent', async ({ win }) => 
   await loadPipeline(win)
   await win.getByTestId('rail-timeline').click()
   await win.evaluate(() => {
-    ;(window as unknown as { __ultraTest?: { startFixture(name: string): void } }).__ultraTest?.startFixture('slow-run.json')
+    ;(window as unknown as { __ultraTest?: { startFixture(name: string): void } }).__ultraTest?.startFixture('slow.json')
   })
   await expect(win.getByTestId('chip-node-source')).toHaveAttribute('data-status', 'running', { timeout: 10_000 })
   await expect(win.getByTestId('run-button')).toHaveText('Stop')

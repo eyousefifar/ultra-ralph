@@ -18,6 +18,15 @@ const SUGGESTIONS = [
 
 const HARNESSES = ['zcode', 'codex', 'claude', 'gemini', 'grok'] as const
 
+const PHASE_LABEL: Record<string, string> = {
+  idle: 'Idle',
+  review: 'Review',
+  running: 'Running',
+  'checker-failed': 'Checker failed',
+  cancelled: 'Cancelled',
+  finished: 'Finished',
+}
+
 function threadTitle(messages: { role: string; text: string }[]): string {
   const first = messages.find((message) => message.role === 'user')
   if (!first) return 'New chat'
@@ -95,27 +104,41 @@ export const ChatView = observer(function ChatView({ onNavigate }: { onNavigate:
         <p className="text-[12px] text-muted-foreground">Deleting a chat keeps the graph.</p>
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
-        <div data-testid="chat-map" aria-label="What this agent sees" className="flex gap-3 border-b border-border px-4 py-2 text-[12px] text-muted-foreground">
-          <span>{agents}</span>
+        <div
+          data-testid="chat-map"
+          aria-label="What this agent sees"
+          className="flex flex-wrap items-center justify-center gap-0 px-5 pt-3 text-[12px] text-muted-foreground"
+        >
+          <button type="button" className="hover:text-foreground" onClick={() => onNavigate('graph')}>
+            {projectStore.graphLabel}
+          </button>
+          <span aria-hidden className="px-1.5">·</span>
+          <button type="button" className="hover:text-foreground" onClick={() => onNavigate('graph')}>
+            {agents}
+          </button>
+          <span aria-hidden className="px-1.5">·</span>
           <span>{memory}</span>
-          <span>last run {runStore.phase}</span>
+          <span aria-hidden className="px-1.5">·</span>
+          <button type="button" className="hover:text-foreground" onClick={() => onNavigate('timeline')}>
+            last run {PHASE_LABEL[runStore.phase] ?? runStore.phase}
+          </button>
         </div>
-        <div className="min-h-0 flex-1 overflow-auto">
+        <div className={`min-h-0 flex-1 overflow-auto ${thread.messages.length === 0 ? 'flex items-center justify-center' : ''}`}>
           <div className="mx-auto w-[min(720px,calc(100%-48px))] py-6">
             {thread.messages.length === 0 && (
               <div>
                 <p className="text-[11px] tracking-wide text-muted-foreground uppercase">Chat</p>
-                <h2 className="mt-1 text-[22px] font-semibold">Describe a flow</h2>
+                <h2 className="mt-1 text-[22px] font-semibold">Build this graph by talking.</h2>
                 <p className="mt-2 max-w-[46ch] text-[14px] text-muted-foreground">
-                  Lay down the agents, then tighten one. Changes land on this graph.
+                  This agent can read and change the open graph, the agent files, the last run, and memory.
                 </p>
-                <div className="mt-4 flex flex-col items-start gap-2">
+                <div className="mt-4 flex flex-col gap-2">
                   {SUGGESTIONS.map((sentence) => (
                     <button
                       key={sentence}
                       type="button"
                       data-testid="chat-suggestion"
-                      className="rounded-full border border-border px-3 py-1.5 text-left text-[13px] hover:border-accent"
+                      className="w-full rounded-xl border border-border bg-card px-3 py-2.5 text-left text-[13px] leading-relaxed shadow-sm hover:border-primary"
                       onClick={() => send(sentence)}
                     >
                       {sentence}

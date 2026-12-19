@@ -3,10 +3,11 @@ import os from 'node:os'
 import path from 'node:path'
 import { test, expect, _electron, electronExecutable, MAIN_ENTRY, launchEnv } from './fixtures'
 
-// P8 full-frame visual gates (outcome 1): every implemented surface is
-// screenshot-gated in BOTH themes against committed baselines
-// (e2e/frames.spec.ts-snapshots/*.png). The mockup PNGs in shots/ remain the
-// design bar the frame anatomies were built against.
+// P8 full-frame visual gates. These are opt-in because the committed baselines
+// are macOS-cut and pixel gates are not portable across Electron/OS renderers.
+// Run `npm run test:e2e:visual -- --update-snapshots` on macOS after a UI
+// change, then review the PNGs before committing them.
+const VISUAL = process.env.ULTRA_VISUAL === '1'
 
 const SURFACES = [
   { tab: 'graph', frame: 'graph-canvas' },
@@ -65,6 +66,7 @@ for (const theme of ['cupertino-light', 'midnight-dark'] as const) {
     prepare?: string
   }>) {
     test(`full-frame gate: ${theme} ${frame}`, async () => {
+      test.skip(!VISUAL, 'visual gate: run npm run test:e2e:visual on macOS')
       test.setTimeout(30_000)
       const { win, close } = await launchThemed(nativeTheme)
       // close() must run even on a failed assertion: a leaked Electron process
@@ -85,8 +87,9 @@ for (const theme of ['cupertino-light', 'midnight-dark'] as const) {
         }
         await win.waitForTimeout(400) // let transitions/fonts settle
         const shot = await win.screenshot({ animations: 'disabled' })
-        // SSIM-style gate: committed baseline, bounded pixel drift
-        expect(shot).toMatchSnapshot(`${theme}-${frame}.png`, { maxDiffPixelRatio: 0.15 })
+        // Committed baseline with a tight drift budget: the old 15% tolerance
+        // absorbed real control regressions (white minimap, bare zoom text).
+        expect(shot).toMatchSnapshot(`${theme}-${frame}.png`, { maxDiffPixelRatio: 0.02 })
       } finally {
         // A teardown race (kill EPERM) must not mask the assertion result.
         await close().catch(() => {})

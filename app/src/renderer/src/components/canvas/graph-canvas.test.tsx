@@ -4,6 +4,25 @@ import { graphStore } from '@/stores/graph-store'
 import { runStore } from '@/stores/run-store'
 
 describe('GraphCanvas', () => {
+  it('shows the design empty state until the first agent is added', () => {
+    graphStore.loadGraph({ nodes: [], edges: [] })
+    const { unmount } = render(
+      <div style={{ width: 800, height: 600 }}>
+        <GraphCanvas />
+      </div>,
+    )
+    expect(screen.getByTestId('empty-state')).toHaveTextContent('Empty canvas')
+    unmount()
+
+    graphStore.addNode({ label: 'First' })
+    render(
+      <div style={{ width: 800, height: 600 }}>
+        <GraphCanvas />
+      </div>,
+    )
+    expect(screen.queryByTestId('empty-state')).not.toBeInTheDocument()
+  })
+
   it('renders an agent card, its filename, and a minimap', () => {
     graphStore.loadGraph({
       nodes: [
@@ -32,7 +51,11 @@ describe('GraphCanvas', () => {
     expect(screen.getByTestId('node-pip-node-spec')).toHaveAttribute('data-status', 'ok')
     expect(screen.getByTestId('handle-src-node-spec')).toBeInTheDocument()
     expect(screen.queryByTestId('add-reduce')).not.toBeInTheDocument()
-    expect(document.querySelector('.react-flow__minimap')).not.toBeNull()
+    expect(document.querySelector('.react-flow__minimap.ultra-minimap')).not.toBeNull()
+    expect(screen.getByTestId('zoom-cluster')).toHaveClass('flex-col')
+    expect(screen.getByTestId('zoom-in')).toHaveTextContent('+')
+    expect(screen.getByTestId('zoom-out')).toHaveTextContent('−')
+    expect(screen.getByTestId('zoom-reset')).toHaveTextContent('⌂')
     delete runStore.nodeStatus['node-spec']
   })
 })

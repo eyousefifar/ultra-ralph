@@ -19,7 +19,7 @@ export default defineConfig({
     },
     {
       name: 'release',
-      testMatch: ['packaged-perf.spec.ts', 'update-lifecycle.spec.ts'],
+      testMatch: ['packaged-perf.spec.ts', 'packaged-smoke.spec.ts', 'update-lifecycle.spec.ts'],
     },
     // On demand: one Studio edit and one run through droid's GLM model.
     // `npm run test:e2e` stays on source and does not call the model.
@@ -27,6 +27,14 @@ export default defineConfig({
       name: 'live',
       testMatch: ['z-glm.spec.ts'],
       timeout: 600_000,
+    },
+    // On demand: every adapter against the omp GLM subscription.
+    // `PATH="$PWD/scripts/omp-harness/bin:$PATH" npm run test:e2e:harness`
+    {
+      name: 'harness',
+      testMatch: ['z-harnesses.spec.ts'],
+      timeout: 900_000,
+      workers: 1,
     },
   ],
 })

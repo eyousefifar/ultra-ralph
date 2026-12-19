@@ -62,35 +62,6 @@ exit 0
   return script
 }
 
-/** Reports a verdict on stdout, then exits. `expects` rides as argv[1]. */
-export function writeFakeSkillProbe(dir: string, name: string, expects: 'yes' | 'no'): string {
-  void expects
-  const script = path.join(dir, name)
-  fs.writeFileSync(
-    script,
-    `#!/bin/bash
-expects="$1"
-printf '\\x1b[?2004h'
-echo "FAKE probe ready"
-if read -t 5 -r firstline; then
-  printf '%s\\n' "$firstline" > received-prompt.txt
-fi
-present=0
-[ -f .agents/skills/skill-workspace-skill/SKILL.md ] && present=1
-leaked=0
-[ -d .agents/skills/skill-workspace-skill ] && [ "$present" -eq 0 ] && leaked=1
-siblings=$(ls .. | grep -c '^w-' || true)
-[ "$siblings" -ne 1 ] && leaked=1
-if [ "$expects" = "yes" ]; then verdict="skill-file-present"; [ "$present" -eq 0 ] && verdict="skill-file-MISSING"
-else verdict="isolation-ok"; [ "$leaked" -eq 1 ] && verdict="isolation-LEAK"; fi
-echo "$verdict"
-exit 0
-`,
-    { mode: 0o755 },
-  )
-  return script
-}
-
 /** A harness that never finishes on its own (cancel and round-trip tests). */
 export function writeFakeSlow(dir: string, name: string, marker: string): string {
   const script = path.join(dir, name)

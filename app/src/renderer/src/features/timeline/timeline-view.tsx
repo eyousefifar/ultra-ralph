@@ -38,7 +38,19 @@ export const TimelineView = observer(function TimelineView() {
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="truncate text-[13px] font-medium">{row.label}</span>
-                  <span data-testid={`chip-${row.id}`} data-status={row.status} className="text-[11px] uppercase">
+                  <span
+                    data-testid={`chip-${row.id}`}
+                    data-status={row.status}
+                    className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] ${
+                      row.status === 'ok'
+                        ? 'border-status-green/50 text-status-green'
+                        : row.status === 'failed'
+                          ? 'border-status-red/50 text-status-red'
+                          : row.status === 'running'
+                            ? 'border-accent-ink/40 text-accent-ink'
+                            : 'border-border text-muted-foreground'
+                    }`}
+                  >
                     {statusWord(row.status)}
                   </span>
                 </div>

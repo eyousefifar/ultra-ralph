@@ -112,9 +112,12 @@ test.describe(() => {
     await expect(win.getByTestId('terminal-container')).toBeVisible()
     const sessionId = await waitingSessionId(win)
     await expect.poll(async () => termText(win, sessionId), { timeout: 15_000 }).toContain('FAKE pty-fake ran ready')
-    await expect.poll(async () => termText(win, sessionId), { timeout: 15_000 }).toContain('Pty Alpha One')
     await expect.poll(async () => (await stats(win))?.finished, { timeout: 30_000 }).toBe(true)
     await expect(win.getByTestId('session-tab-node-pty-a')).toHaveAttribute('data-state', 'completed')
+    // The settled tab shows the last rendered screen (including the dispatched
+    // prompt), not a blank xterm after the harness leaves its alternate buffer.
+    await expect(win.getByTestId('term-screen')).toContainText('Pty Alpha One')
+    await expect(win.getByTestId('term-screen')).toContainText('pty-fake ran')
     await win.getByTestId('rail-timeline').click()
     await expect(win.getByTestId('timeline-rows')).toContainText('pty-fake ran')
     await expect(win.getByTestId('chip-node-pty-a')).toHaveAttribute('data-status', 'ok')
@@ -223,7 +226,7 @@ test.describe(() => {
       ;(window as unknown as { __ultraTest?: { loadGateGraph(): void } }).__ultraTest?.loadGateGraph()
     })
     await win.evaluate(() => {
-      ;(window as unknown as { __ultraTest?: { startFixture(name: string): void } }).__ultraTest?.startFixture('gate-block.json')
+      ;(window as unknown as { __ultraTest?: { startFixture(name: string): void } }).__ultraTest?.startFixture('checker-failed.json')
     })
     await expect.poll(async () => (await stats(win))?.phase, { timeout: 15_000 }).toBe('checker-failed')
     await win.getByTestId('rail-execution').click()

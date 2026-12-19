@@ -1,10 +1,12 @@
 import { configure, makeObservable, observable, computed, action } from 'mobx'
 import type { RunEventT, RunSummaryT } from '@shared/contracts/run'
+import { graphStore } from './graph-store'
 import { projectStore } from './project-store'
 import { installTestBridge } from './run-store.bridge'
 import { openReview, confirmRun as confirmReviewedRun, cancelReview as closeReview, startFixture as startNamedFixture, startLive as startLiveRun, type ReviewNav } from './run-review-flow'
 import { ingest } from './run-ingest'
 import { withReplay, type Phase, type RunRow } from './run-rows'
+import { hostStatus } from './host-status'
 
 // Engine truth arrives over the run channel. One agent at a time. MobX starts here.
 configure({ enforceActions: 'always' })
@@ -36,7 +38,6 @@ export class RunStore {
   errorMessage = ''
   settledStatus: 'ok' | 'failed' | 'cancelled' | null = null
   liveAvailable = false
-  updateNotice = false
   persistenceError = ''
   summaries: Record<string, RunSummaryT[]> = {}
   reviewOpen = false
@@ -68,7 +69,6 @@ export class RunStore {
       errorMessage: observable,
       settledStatus: observable,
       liveAvailable: observable,
-      updateNotice: observable,
       persistenceError: observable,
       summaries: observable,
       reviewOpen: observable,
@@ -93,13 +93,11 @@ export class RunStore {
     })
     if (typeof window !== 'undefined') {
       if (window.ultra?.flags.live) this.liveAvailable = true
-      else void window.ultra?.config?.liveConfig().then((c) => this.setLiveAvailability(c.available)).catch(() => {})
+      else void window.ultra?.config?.liveConfig().then((c) => { this.setLiveAvailability(c.available); hostStatus.setLiveConfig(c) }).catch(() => {})
     }
   }
 
-  setLiveAvailability(available: boolean): void {
-    this.liveAvailable = available
-  }
+  setLiveAvailability(available: boolean): void { this.liveAvailable = available }
 
   clearPersistenceError(): void {
     this.persistenceError = ''
@@ -133,7 +131,7 @@ export class RunStore {
 
   get canRun(): boolean {
     if (typeof window === 'undefined' || this.running) return false
-    return (window.ultra?.flags.mock ?? false) || this.liveAvailable
+    return graphStore.order.length > 0
   }
 
   /** Clears replay. Without keepTransport, transport returns to mock. */

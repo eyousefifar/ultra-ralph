@@ -123,9 +123,14 @@ export const InspectorPanel = observer(function InspectorPanel() {
   const nodeCount = graphStore.selectedNodeIds.length
   const edgeCount = graphStore.selectedEdgeIds.length
   if (nodeCount + edgeCount >= 2) {
+    const agents = `${nodeCount} agent${nodeCount === 1 ? '' : 's'}`
+    const connections = `${edgeCount} connection${edgeCount === 1 ? '' : 's'}`
     return (
       <aside data-testid="inspector-multi" className="h-full w-[300px] shrink-0 border-l bg-secondary p-3 text-[12px]">
-        {nodeCount + edgeCount} selected
+        <p className="text-[11px] uppercase tracking-[0.06em] text-muted-foreground">Inspector</p>
+        <p data-testid="inspector-multi-count">
+          {agents} · {connections}
+        </p>
       </aside>
     )
   }
@@ -148,8 +153,13 @@ export const InspectorPanel = observer(function InspectorPanel() {
     )
   }
   return (
-    <aside data-testid="inspector-empty" className="h-full w-[300px] shrink-0 border-l bg-secondary p-3 text-[12px] text-muted-foreground">
-      Select an agent or an edge.
+    <aside data-testid="inspector-empty" className="h-full w-[300px] shrink-0 border-l bg-secondary p-3">
+      <p className="text-[11px] uppercase tracking-[0.06em] text-muted-foreground">Inspector</p>
+      <h3 className="mt-1 text-[15px] font-semibold text-foreground">Nothing selected</h3>
+      <p className="mt-1 text-[12px] text-muted-foreground">
+        Drag the dot on an agent onto another agent to connect them. ⌘ click adds to the selection. Shift-drag
+        selects a group. ⌘C copies, ⌘V pastes, ⌘D duplicates, ⌘Z undoes.
+      </p>
     </aside>
   )
 })

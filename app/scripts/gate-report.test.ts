@@ -37,11 +37,11 @@ describe('gate-report', () => {
     expect(result.stdout).toMatch(/^RELEASE: ready$/m)
   })
 
-  it('no live CLI/credentials → incomplete providers gate', () => {
+  it('no live CLI installed or configured → incomplete providers gate', () => {
     const result = reportGate('providers', missing)
     expect(result.exitCode === 1 || result.exitCode === 2).toBe(true)
     expect(result.stdout).toContain('INCOMPLETE')
-    expect(result.stdout).toMatch(/INCOMPLETE:.*live CLI/i)
+    expect(result.stdout).toMatch(/INCOMPLETE:.*live CLI installed or configured/i)
   })
 
   it('live CLI configured → providers gate ready', () => {

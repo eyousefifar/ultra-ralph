@@ -1,0 +1,53 @@
+{
+  "schema": "ultra.workflow/1",
+  "id": "ultra/hello",
+  "version": "0.1.0",
+  "name": "Hello",
+  "description": "Minimal valid workflow package used by compiler fixtures.",
+  "domain": "writing",
+  "entry": "greet",
+  "inputs": [
+    {
+      "name": "topic",
+      "mediaType": "text/plain",
+      "required": true
+    }
+  ],
+  "outputs": [
+    {
+      "name": "greeting",
+      "mediaType": "application/json",
+      "path": "greeting.json",
+      "schema": "schemas/greeting.json"
+    }
+  ],
+  "steps": [
+    {
+      "id": "greet",
+      "type": "agent",
+      "title": "Write the greeting",
+      "needs": [],
+      "inputs": ["topic"],
+      "outputs": [
+        {
+          "name": "greeting",
+          "mediaType": "application/json",
+          "path": "greeting.json",
+          "schema": "schemas/greeting.json"
+        }
+      ],
+      "agent": {
+        "role": "writer",
+        "harness": "claude"
+      },
+      "prompt": "steps/greet.md",
+      "access": "write"
+    }
+  ],
+  "capabilities": {
+    "fs": {
+      "write": ["greeting.json"]
+    }
+  },
+  "license": "free"
+}

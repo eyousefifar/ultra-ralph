@@ -19,11 +19,13 @@ files:
   - node_modules/@lydell/node-pty/**
 asarUnpack:
   - node_modules/@lydell/node-pty/**
-# Agent-bus bridge (docs/platform/agent-bus.md): the harness CLIs spawn it as
-# an MCP stdio server, so it must be a real file OUTSIDE the asar archive.
+# Mock fixtures are product data: the installed app must be able to play the
+# default Mock transport without a source checkout.
 extraResources:
-  - from: resources/ultra-mcp-bridge.cjs
-    to: ultra-mcp-bridge.cjs
+  - from: fixtures
+    to: fixtures
+    filter:
+      - "*.json"
 mac:
   target:
     - target: dmg

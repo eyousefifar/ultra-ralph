@@ -24,7 +24,7 @@ const PACKAGED_BIN = path.resolve('release/mac-arm64/Ultra Ralph.app/Contents/Ma
 const PACKAGED_APP = path.resolve('release/mac-arm64/Ultra Ralph.app')
 
 function providerLine(prereqs: GatePrereqs): string {
-  return prereqs.liveCliConfigured ? 'ready' : 'INCOMPLETE: no live CLI/credentials'
+  return prereqs.liveCliConfigured ? 'ready' : 'INCOMPLETE: no live CLI installed or configured'
 }
 
 function releaseLine(prereqs: GatePrereqs): string {
@@ -46,7 +46,7 @@ export function reportGate(gate: GateName, prereqs: GatePrereqs): GateReport {
 
   if (gate === 'providers') {
     if (!prereqs.liveCliConfigured) {
-      lines.push('INCOMPLETE: no live CLI/credentials')
+      lines.push('INCOMPLETE: no live CLI installed or configured')
       return { exitCode: INCOMPLETE_EXIT, stdout: lines.join('\n') }
     }
     return { exitCode: 0, stdout: lines.join('\n') }
@@ -63,9 +63,43 @@ export function reportGate(gate: GateName, prereqs: GatePrereqs): GateReport {
   return { exitCode: 0, stdout: lines.join('\n') }
 }
 
+/** The binaries the app can actually launch (mirrors HARNESS_BIN plus zcode). */
+const HARNESS_BINARIES = ['droid', 'zcode', 'grok', 'codex', 'claude', 'gemini'] as const
+
+/** Common install roots a GUI app broadens onto PATH at startup. */
+const COMMON_BIN_DIRS = [
+  '/opt/homebrew/bin',
+  '/usr/local/bin',
+  path.join(process.env.HOME ?? '', '.local', 'bin'),
+  path.join(process.env.HOME ?? '', '.cargo', 'bin'),
+  path.join(process.env.HOME ?? '', '.bun', 'bin'),
+].filter((dir) => dir !== '')
+
+function executable(file: string): boolean {
+  try {
+    fs.accessSync(file, fs.constants.X_OK)
+    return true
+  } catch {
+    return false
+  }
+}
+
+function installedHarness(env: NodeJS.ProcessEnv): string | null {
+  const dirs = [...(env.PATH ?? '').split(':'), ...COMMON_BIN_DIRS]
+  for (const binary of HARNESS_BINARIES) {
+    for (const dir of dirs) {
+      if (dir !== '' && executable(path.join(dir, binary))) return binary
+    }
+  }
+  return null
+}
+
 function probeLiveCli(env: NodeJS.ProcessEnv): boolean {
   if (env.ULTRA_LIVE_CLI) return true
-  return Object.keys(env).some((key) => key.startsWith('ULTRA_LIVE_CLI_') && Boolean(env[key]))
+  if (Object.keys(env).some((key) => key.startsWith('ULTRA_LIVE_CLI_') && Boolean(env[key]))) return true
+  // An installed harness is a real provider route; the app discovers the same
+  // binaries in main. Reporting INCOMPLETE here hid droid/grok/codex on this host.
+  return installedHarness(env) !== null
 }
 
 function probeSigned(appBundle: string): boolean {

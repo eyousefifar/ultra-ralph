@@ -203,4 +203,38 @@ test.describe(() => {
     await expect(win.getByTestId('run-button')).toBeEnabled()
     await app.close()
   })
+
+  test('an installed harness binary runs in the visible PTY', async () => {
+    test.setTimeout(45_000)
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ultra-live-installed-'))
+    writeFakeUntilExit(dir, 'droid', 'installed droid')
+    const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'ultra-live-ud-'))
+    const app = await _electron.launch({
+      args: [MAIN_ENTRY],
+      executablePath: electronExecutable,
+      env: launchEnv({
+        ULTRA_USER_DATA: userData,
+        ULTRA_TEST: '1',
+        ULTRA_MOCK: '1',
+        PATH: `${dir}:/usr/bin:/bin`,
+      }),
+    })
+    const win = await app.firstWindow()
+    await win.waitForLoadState('domcontentloaded')
+    await win.setViewportSize({ width: 1680, height: 1050 })
+    await seedSelectedProject(win)
+    await loadCanvas(win, {
+      nodes: [agent('node-installed', 'zcode', 'Installed', 80)],
+      edges: [],
+    })
+    await confirmLive(win)
+    await expect(win.getByTestId('session-tab-node-installed')).toBeVisible()
+    const session = await waitingSessionId(win)
+    await expect.poll(async () => termText(win, session), { timeout: 15_000 }).toContain('FAKE installed droid ready')
+    await termInput(win, session, '/exit\r')
+    await expect.poll(async () => (await stats(win))?.finished, { timeout: 30_000 }).toBe(true)
+    await win.getByTestId('rail-timeline').click()
+    await expect(win.getByTestId('chip-node-installed')).toHaveAttribute('data-status', 'ok')
+    await app.close()
+  })
 })

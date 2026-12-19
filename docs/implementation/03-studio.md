@@ -123,7 +123,7 @@ File IPC (`00-architecture.md` path rules):
 Studio session, in `run-host`, one per open draft:
 
 - cwd is the real project. Not the isolated run copy.
-- An env CLI route (`ULTRA_LIVE_CLI` / `ULTRA_LIVE_CLI_<AGENT>`) still spawns that command and bracket-pastes, the same way a live node does (`pty-driver.ts`). Do not use the sentinel, `ultra-output.md`, or `ultra_report`.
+- An env CLI route (`ULTRA_LIVE_CLI` / `ULTRA_LIVE_CLI_<AGENT>`) still spawns that command and bracket-pastes, the same way a live node does (`pty-driver.ts`). Do not use a sentinel or a payload file.
 - With no env route, one write-access turn runs on the installed CLI: `droid` for zcode, `grok` for grok, and `codex`, `claude`, or `gemini` when that binary is on PATH. The transcript gets the reply text once. The target is statted when that turn finishes. A follow-up is another turn. Do not open a PTY for that path.
 - The instruction names the target path and includes the agent document, the linked bodies that were successfully read, and the memory `{ name, text }` pairs. Tell the CLI to edit only that file.
 - On the paste path, after PTY output has been quiet for the driver's existing ready-gate, stat the target. If mtime or size changed, read it with the same checks and emit `file-changed` with the text. Watch that one path. Do not watch the project tree.

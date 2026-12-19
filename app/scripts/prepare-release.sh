@@ -32,6 +32,7 @@ fi
 # ── 2. build, sign, notarize, staple ───────────────────────────────────────
 npm run verify
 npm run dist
+npm run test:e2e:packaged
 
 APP="release/mac-arm64/Ultra Ralph.app"
 

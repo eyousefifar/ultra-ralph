@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { projectStore } from './project-store'
+import { graphStore } from './graph-store'
 import { runStore } from './run-store'
 
 function installUltra(select: () => Promise<string | null> = async () => null) {
@@ -19,6 +20,7 @@ function installUltra(select: () => Promise<string | null> = async () => null) {
 }
 
 afterEach(() => {
+  graphStore.loadGraph({ nodes: [], edges: [] })
   projectStore.setPath(null)
   runStore.setLiveAvailability(false)
   runStore.handleEvent({ kind: 'error', message: 'rearm' })
@@ -53,6 +55,19 @@ describe('project store', () => {
 describe('live start without a project', () => {
   it('does not call run.start and sets an operator-visible errorMessage', () => {
     const start = installUltra()
+    graphStore.loadGraph({
+      nodes: [
+        {
+          id: 'node-test',
+          agent: 'zcode',
+          label: 'Test',
+          md: 'test.md',
+          purpose: 'Test agent.',
+          position: { x: 0, y: 0 },
+        },
+      ],
+      edges: [],
+    })
     runStore.handleEvent({ kind: 'error', message: 'rearm' })
     projectStore.setPath(null)
     runStore.startLive({ nodes: [], edges: [] }, undefined, true)

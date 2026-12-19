@@ -11,7 +11,7 @@ import { framesFor, loadMockScript } from '../shared/run-host/mock-script'
 import { createRunEngine, type RunEngine } from '../shared/run-host/run-engine'
 import { readMarkdown } from '../shared/studio/project-files'
 import { createLiveDriver } from './harness/live-driver'
-import { resolveLiveRoute, type RouteEnv } from './live-routing'
+import { resolveLivePtyRoute, type RouteEnv } from './live-routing'
 import type { createPtyRegistry } from './pty-registry'
 import { seedIsolatedWorkspace } from './project-workspace'
 
@@ -153,8 +153,8 @@ export async function beginGraphRun(
 
   const routes = new Map<string, { command: string; args: string[] }>()
   for (const node of nodes) {
-    const route = resolveLiveRoute(deps.env, node.agent)
-    if (route) routes.set(node.id, route)
+    const route = resolveLivePtyRoute(deps.env, node.agent)
+    if (route.kind === 'pty') routes.set(node.id, { command: route.command, args: route.args })
   }
   const studio = readStudio(dest, req.graphFile)
   const prompts = new Map<string, string>()
@@ -174,7 +174,7 @@ export async function beginGraphRun(
     prompts: (id) => prompts.get(id) ?? '',
     workspaces: () => dest,
     models: (id) => nodes.find((node) => node.id === id)?.model ?? '',
-  }, deps.env)
+  })
   const engine = createRunEngine(nodes.map((node) => node.id), driver, { runId, transport: 'live' })
   engine.onEvent((event) => {
     if (Value.Check(RunEvent, event)) deps.post(event)

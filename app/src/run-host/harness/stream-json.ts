@@ -27,8 +27,9 @@ export function takeStreamText(line: string): StreamPiece {
   return { chunk: '', done: false, failed: null }
 }
 
-export function claudeArgs(prompt: string): string[] {
-  return ['-p', '--output-format', 'stream-json', '--verbose', '--permission-mode', 'bypassPermissions', prompt]
+export function claudeArgs(access: 'read' | 'write'): string[] {
+  // Read turns must not bypass permissions. `plan` keeps the turn read-only.
+  return ['-p', '--output-format', 'stream-json', '--verbose', '--permission-mode', access === 'write' ? 'bypassPermissions' : 'plan']
 }
 
 export function geminiArgs(prompt: string): string[] {
@@ -43,8 +44,18 @@ export async function runStreamJson(input: {
   env?: NodeJS.ProcessEnv
   timeoutMs: number
   label: string
+  /** Prompt written to stdin (Claude). Gemini still uses argv. */
+  stdin?: string
 }): Promise<string> {
-  const { done } = spawnOwned(input.command, input.args, input.cwd, input.env ?? process.env, input.signal, input.timeoutMs)
+  const { child, done } = spawnOwned(input.command, input.args, input.cwd, input.env ?? process.env, input.signal, input.timeoutMs)
+  child.stdin?.on('error', () => {
+    /* the CLI may exit before reading stdin; the close handler is authoritative */
+  })
+  try {
+    child.stdin?.end(input.stdin ?? '')
+  } catch {
+    /* a closed stdin is not a turn failure; the child's exit decides */
+  }
   const result = await done
   if (input.signal?.aborted) throw new HarnessTurnError('the turn was stopped')
   if (result.code === null) throw new HarnessTurnError(`${input.label} timed out`)

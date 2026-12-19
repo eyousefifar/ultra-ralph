@@ -19,7 +19,12 @@ export const GraphView = observer(function GraphView() {
             {graphStore.nodes.size}
           </span>
           {graphStore.lastError !== '' && (
-            <span data-testid="graph-error" className="text-[12px] text-destructive">
+            <span
+              data-testid="graph-error"
+              title={graphStore.lastError}
+              aria-live="polite"
+              className="min-w-0 flex-1 truncate text-[12px] text-destructive"
+            >
               {graphStore.lastError}
             </span>
           )}

@@ -49,11 +49,44 @@ export function handoffText(id: string, label: string, status: string, checkerFa
   return BY_KEY[key] ?? { sentence: 'waiting', body: 'This harness is waiting.' }
 }
 
-/** Last non-empty line, trimmed, at most 120 characters. Body is the tail. */
+/** A full-screen TUI paints an alternate buffer or clears the screen between
+ *  frames; its raw byte stream is redraw noise, not a line transcript. The
+ *  renderer keeps the last frame. */
+export function usedAlternateScreen(raw: string): boolean {
+  return /\x1b\[\?(?:1049|1047|47)[hl]/.test(raw) || /\x1b\[(?:[0-9;]*H)?[0-9;]*[23]J/.test(raw)
+}
+
+/** Strip CSI/OSC/DCS/charset escapes and non-newline C0 controls. */
+export function stripTerminalControls(raw: string): string {
+  return raw
+    .replace(/\x1b\][^\x07]*(?:\x07|\x1b\\)/g, '')
+    .replace(/\x1b[_^X][\s\S]*?\x1b\\/g, '')
+    .replace(/\x1bP[\s\S]*?\x1b\\/g, '')
+    .replace(/\x9b[0-?]*[ -/]*[@-~]/g, '')
+    .replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, '')
+    .replace(/\x1b[()][A-Z0-9]/g, '')
+    .replace(/\x1b[=>78]/g, '')
+    .replace(/[\x00-\x08\x0b-\x1f\x7f]/g, '')
+    .replace(/\r/g, '')
+}
+
+function meaningfulLines(raw: string): string[] {
+  return stripTerminalControls(raw)
+    .split('\n')
+    .map((line) => line.replace(/\s+/g, ' ').trim())
+    .filter((line) => line !== '' && /[\p{L}\p{N}]/u.test(line))
+}
+
+/** Last meaningful line, trimmed, at most 120 characters. Body is the tail. */
 export function handoffFromTranscript(raw: string): HandoffText {
-  const text = raw.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '').replace(/\r/g, '')
-  const lines = text.split('\n').map((line) => line.trim()).filter((line) => line !== '')
+  if (usedAlternateScreen(raw)) {
+    return {
+      sentence: 'harness session finished',
+      body: 'The live harness ran in an alternate screen. Open Execution to view the last rendered frame.',
+    }
+  }
+  const lines = meaningfulLines(raw)
   const sentence = (lines.at(-1) ?? 'done').slice(0, 120)
-  const body = text.trim().slice(-16_000)
+  const body = lines.slice(-80).join('\n').slice(-16_000)
   return { sentence: sentence === '' ? 'done' : sentence, body }
 }

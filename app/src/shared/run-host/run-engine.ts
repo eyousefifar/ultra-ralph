@@ -1,5 +1,5 @@
 import { Value } from '@sinclair/typebox/value'
-import { RunEvent, MAX_GATE_ATTEMPTS, type RunEventT } from '../contracts/run'
+import { RunEvent, MAX_ATTEMPTS, type RunEventT } from '../contracts/run'
 import type { EmitInput, RunDriver, RunEngine, RunEngineOptions, RunEngineStats } from './run-engine-types'
 
 export type { DriverEvent, EmitInput, HandoffFrame, RunDriver, RunEngine, RunEngineOptions, RunEngineState, RunEngineStats } from './run-engine-types'
@@ -24,7 +24,7 @@ export function createRunEngine(order: readonly string[], driver: RunDriver, opt
 
   const runId = options.runId ?? newRunId()
   const now = options.now ?? Date.now
-  const maxStarts = options.maxStarts ?? MAX_GATE_ATTEMPTS
+  const maxStarts = options.maxStarts ?? MAX_ATTEMPTS
   const transport = options.transport ?? 'live'
   const cancelGraceMs = options.cancelGraceMs ?? 2_000
   let seq = 0

@@ -1,0 +1,45 @@
+{
+  "schema": "ultra.workflow/1",
+  "id": "ultra/hello-run",
+  "version": "0.1.0",
+  "name": "Hello run",
+  "description": "Minimal headless workflow used by the CLI fixture.",
+  "domain": "writing",
+  "entry": "greet",
+  "inputs": [],
+  "outputs": [
+    {
+      "name": "greeting",
+      "mediaType": "text/markdown",
+      "path": "greeting.md"
+    }
+  ],
+  "steps": [
+    {
+      "id": "greet",
+      "type": "agent",
+      "title": "Write the greeting",
+      "needs": [],
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "greeting",
+          "mediaType": "text/markdown",
+          "path": "greeting.md"
+        }
+      ],
+      "agent": {
+        "role": "writer",
+        "harness": "grok"
+      },
+      "prompt": "steps/greet.md",
+      "access": "write"
+    }
+  ],
+  "capabilities": {
+    "fs": {
+      "write": ["greeting.md"]
+    }
+  },
+  "license": "free"
+}

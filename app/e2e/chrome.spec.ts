@@ -130,7 +130,10 @@ test('titlebar is 52px, drags, and offers Search, theme, and Run', async ({ win 
   await expect(win.getByRole('tablist')).toHaveCount(0)
   await expect(win.getByTestId('readout')).toHaveCount(0)
   await expect(win.getByTestId('run-button')).toHaveText('Run')
-  // enabled in mock/test mode: the harness drives the scripted graph (P2)
+  // enabled in mock/test mode once the canvas has an agent
+  await win.evaluate(() => {
+    ;(window as unknown as { __ultraTest?: { loadGateGraph(): void } }).__ultraTest?.loadGateGraph()
+  })
   await expect(win.getByTestId('run-button')).toBeEnabled()
 
   // ~52px bar per design/themes.md; the bar drags the window, controls opt out.

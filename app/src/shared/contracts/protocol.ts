@@ -58,6 +58,13 @@ export const UpdateDownloadedNotice = Type.Object(
   { additionalProperties: false },
 )
 
+/** A download/install failure. Dedicated channel so the title bar can offer a
+ *  retry instead of remaining on "Downloading…" forever. */
+export const UpdateErrorNotice = Type.Object(
+  { kind: Type.Literal('update-error'), message: Type.String({ minLength: 1, maxLength: 300 }) },
+  { additionalProperties: false },
+)
+
 /** Utility → main only (never relayed): the shutdown handshake is complete. */
 export const ShutdownAckNotice = Type.Object(
   { kind: Type.Literal('shutdown-ack') },
@@ -82,6 +89,7 @@ export const HostMessage = Type.Union([
   HostErrorNotice,
   UpdateAvailableNotice,
   UpdateDownloadedNotice,
+  UpdateErrorNotice,
   PersistenceErrorNotice,
   ShutdownAckNotice,
 ])

@@ -41,7 +41,7 @@ These are settled. Do not reopen them in a PR.
 | Memory service | Do not embed Postgres, Qdrant, Elysia, or the memory-nexus HTTP API. The vault at `~/Codes/memory-nexus` is a spec. This app implements the cockpit screen only. |
 | Call placement | Not designed. Schedule agents in canvas order. Do not pass one agent's output into the next agent's prompt. |
 
-`docs/platform/pty-engine.md` sections 1–3, 5, and 7 still bind (process, backpressure, kill, lessons). Section 4 (sentinel and `ultra-output.md`) does not. `docs/platform/terminal-ui.md` still binds. `docs/platform/agent-bus.md` and Phase D of `docs/platform/execution-integration-plan.md` describe a protocol this product does not use. `docs/learnings/tauri-variant-retro.md` is why the process split stays.
+`docs/platform/pty-engine.md` sections 1–3, 5, and 7 still bind (process, backpressure, kill, lessons). Section 4 (sentinel and `ultra-output.md`) does not. `docs/platform/terminal-ui.md` still binds. `docs/research/agent-bus-superseded.md` and Phase D of `docs/platform/execution-integration-plan.md` describe protocols this product does not use. `docs/learnings/tauri-variant-retro.md` is why the process split stays.
 
 ## Processes
 

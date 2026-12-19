@@ -70,7 +70,7 @@ describe('start requests', () => {
     const request = { kind: 'start-run', graphPath: 'run.graph', approved: true, transport: 'mock' }
     expect(Value.Check(RendererStartRequest, request)).toBe(true)
     expect(Value.Check(RendererStartRequest, { ...request, graph: canvas })).toBe(false)
-    expect(Value.Check(RendererStartRequest, { ...request, fixture: 'gate-block.json' })).toBe(true)
+    expect(Value.Check(RendererStartRequest, { ...request, fixture: 'checker-failed.json' })).toBe(true)
   })
 
   it('main forwards a project, a graph file, and approval', () => {
@@ -98,5 +98,11 @@ describe('updater notices (dedicated channel, never run-error)', () => {
   it('rejects an update-downloaded notice without a version', () => {
     expect(Value.Check(UpdateDownloadedNotice, { kind: 'update-downloaded' })).toBe(false)
     expect(Value.Check(HostMessage, { kind: 'update-downloaded' })).toBe(false)
+  })
+
+  it('accepts a bounded update-error notice', () => {
+    expect(Value.Check(HostMessage, { kind: 'update-error', message: 'download failed' })).toBe(true)
+    expect(Value.Check(HostMessage, { kind: 'update-error' })).toBe(false)
+    expect(Value.Check(HostMessage, { kind: 'update-error', message: 'x'.repeat(301) })).toBe(false)
   })
 })

@@ -1,6 +1,7 @@
 import { Value } from '@sinclair/typebox/value'
 import { RunEvent, RunSummary, type RunEventT, type RunSummaryT } from '@shared/contracts/run'
 import { blankRow, focusRow, withReplay, type Phase, type RunRow } from './run-rows'
+import { hostStatus } from './host-status'
 
 const EVENT_HISTORY_LIMIT = 500
 
@@ -18,7 +19,6 @@ export interface IngestHost {
   hostAcked: number
   currentRunId: string | null
   errorMessage: string
-  updateNotice: boolean
   persistenceError: string
   settledStatus: 'ok' | 'failed' | 'cancelled' | null
   phase: Phase
@@ -59,8 +59,17 @@ function upsert(host: IngestHost, id: string, patch: Partial<RunRow>): void {
 export function ingest(host: IngestHost, raw: unknown): IngestAck | null {
   if (typeof raw === 'object' && raw !== null) {
     const kind = (raw as { kind?: string }).kind
-    if (kind === 'update-available' || kind === 'update-downloaded') {
-      host.updateNotice = true
+    if (kind === 'update-available') {
+      hostStatus.markUpdateAvailable()
+      return null
+    }
+    if (kind === 'update-downloaded') {
+      hostStatus.markUpdateDownloaded()
+      return null
+    }
+    if (kind === 'update-error') {
+      const message = (raw as { message?: unknown }).message
+      hostStatus.markUpdateFailed(typeof message === 'string' ? message : 'the update download failed')
       return null
     }
     if (kind === 'persistence-error') {

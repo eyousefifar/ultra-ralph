@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { resolveLiveRoute, type RouteEnv } from './live-routing'
+import { resolveLivePtyRoute, type RouteEnv } from './live-routing'
 import type { ModelOptionT } from '../shared/contracts/models'
 
 /**
@@ -213,8 +213,8 @@ function zcodeCatalog(env: RouteEnv): ModelOptionT[] {
  *  message; main degrades that into `{models: [], unavailable}` for the UI. */
 export async function fetchModelCatalog(agent: string, env: RouteEnv): Promise<ModelOptionT[]> {
   if (agent === 'zcode') return zcodeCatalog(env)
-  const route = resolveLiveRoute(env, agent)
-  if (!route) throw new ModelCatalogError(`no CLI configured for agent "${agent}"`)
+  const route = resolveLivePtyRoute(env, agent)
+  if (route.kind !== 'pty') throw new ModelCatalogError(`no CLI configured for agent "${agent}"`)
   if (agent === 'grok') return grokCatalog(route.command)
   if (agent === 'codex') return codexCatalog(route.command)
   throw new ModelCatalogError(`no model catalog channel for "${agent}" on this host`)

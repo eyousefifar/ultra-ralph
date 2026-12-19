@@ -98,6 +98,10 @@ const api: PreloadApi = {
         unavailable?: string
       }>,
   },
+  update: {
+    download: () => ipcRenderer.send('ultra:update-download'),
+    install: () => ipcRenderer.send('ultra:update-install'),
+  },
   project: {
     select: () => ipcRenderer.invoke('ultra:project-select') as Promise<string | null>,
     recent: () => ipcRenderer.invoke('ultra:project-recent') as Promise<string[]>,
@@ -142,6 +146,29 @@ const api: PreloadApi = {
       ipcRenderer.on('ultra:graph-refused', onRefused)
       return () => ipcRenderer.removeListener('ultra:graph-refused', onRefused)
     },
+  },
+  package: {
+    open: () =>
+      ipcRenderer.invoke('ultra:package-open') as Promise<
+        { root: string } | { cancelled: true } | { refused: string }
+      >,
+    root: () => ipcRenderer.invoke('ultra:package-root') as Promise<{ root: string | null }>,
+    close: () => ipcRenderer.invoke('ultra:package-close') as Promise<{ ok: true }>,
+    list: () =>
+      ipcRenderer.invoke('ultra:package-list') as Promise<{ root: string; paths: string[] } | { refused: string }>,
+    read: (req: { path: string }) =>
+      ipcRenderer.invoke('ultra:package-read', req) as Promise<
+        { path: string; text: string } | { path: string; reason: string }
+      >,
+    write: (req: { path: string; text: string; createOnly?: boolean }) =>
+      ipcRenderer.invoke('ultra:package-write', req) as Promise<
+        { ok: true; path: string } | { path: string; reason: string }
+      >,
+    compile: () =>
+      ipcRenderer.invoke('ultra:package-compile') as Promise<
+        | { ok: true; lock: unknown }
+        | { ok: false; issues: Array<{ file: string; field: string; message: string }> }
+      >,
   },
   memory: {
     connect: (body) => ipcRenderer.invoke('ultra:memory', { kind: 'connect', ...body }),
