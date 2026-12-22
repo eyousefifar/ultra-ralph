@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>sky — Open Source AGI Grant Pitch</title>
+<style>
+  @page { size: Letter; margin: 0.7in; }
+  body { font-family: "Liberation Sans", Arial, sans-serif; font-size: 10pt; line-height: 1.35; color: #111; }
+  h1 { font-size: 22pt; margin: 0 0 2pt 0; }
+  h2 { font-size: 12pt; margin: 12pt 0 3pt 0; border-bottom: 0.7pt solid #888; padding-bottom: 2pt; }
+  p { margin: 0 0 5pt 0; }
+  ul { margin: 2pt 0 6pt 18pt; padding: 0; }
+  li { margin-bottom: 2pt; }
+  .sub { color: #444; font-size: 10pt; margin-bottom: 12pt; }
+  .tag { display: inline-block; border: 0.6pt solid #555; border-radius: 3pt; padding: 1pt 5pt; margin: 0 3pt 3pt 0; font-size: 8.5pt; }
+</style>
+</head>
+<body>
+<h1>sky</h1>
+<div class="sub">A local-first desktop copilot that acts when asked and never watches.<br>
+Erfan Yousefifar · https://github.com/eyousefifar/sky · eyousefifar@gmail.com</div>
+
+<h2>The problem</h2>
+<p>Personal AI assistants today depend on cloud accounts, background microphones, and opaque screen capture. Researchers, journalists, legal and health workers, and people living under surveillance cannot safely hand their desktop and voice to a service they do not control. Local models are now good enough for voice and desktop tasks, and Rust + GPUI makes it possible to ship a fast native app that stays entirely on the device. The missing piece is a local-first copilot designed around explicit invocation, typed actions, and human approval rather than ambient surveillance.</p>
+
+<h2>What sky is</h2>
+<p><b>sky</b> is an active, local-first desktop copilot for Linux and macOS, written in plain Rust + GPUI with no Electron, WebView, or JS frontend. It is invoked by hotkey, push-to-talk, CLI, or typed input. It never listens or captures the screen in the background. Everything runs locally by default: no account, no API key, no cloud dependency.</p>
+
+<h2>Why it is different</h2>
+<ul>
+  <li><b>Active, never proactive.</b> No wake word, no ambient listening, no unsolicited suggestions.</li>
+  <li><b>Fast path first.</b> Deterministic desktop commands (open, click, type, scroll, focus, media, record) run with zero model calls and zero screenshots. Only explicit <code>screenshot</code>/<code>copy_region</code> commands capture.</li>
+  <li><b>Typed actions, never shell.</b> The model receives a closed 14-action schema and never gets shell, web, SQL, or credentials. Risky actions wait for local approval.</li>
+  <li><b>Screen content is untrusted.</b> A fresh-frame verify pass runs after actions, and repeated mutating sequences are guarded.</li>
+  <li><b>Human interrupt wins.</b> A global input monitor preempts with real user input; Esc twice within one second is the KillSwitch.</li>
+  <li><b>English and Persian (RTL) out of the box.</b> Local models with pinned identity: downloads verify exact size and SHA-256, serve over loopback, and swap cleanly.</li>
+</ul>
+
+<h2>What exists today</h2>
+<p>The public workspace has 7 crates and builds/tests cleanly: 417 tests pass with 0 failures (13 ignored) on the default suite. Waves 1–4 are complete for the reference machine's available hardware and services: agent pipeline, speech/barge-in, EN/FA RTL UI, Linux X11/AT-SPI + portal backends, macOS backend, global input monitor and KillSwitch, approval window-change polling, owner-only IPC, model supervisor, model-lab scaffold, and a deterministic eval harness. Facts and gaps are tracked in <code>STATE.md</code>; run instructions are in the README and <code>docs/setup.md</code>.</p>
+
+<h2>What the $25k grant unlocks</h2>
+<ul>
+  <li>An installable public beta for Linux and macOS with first-run setup and verified local model downloads.</li>
+  <li>An accessibility and RTL/Persian UI pass so the app is usable beyond a developer desktop.</li>
+  <li>A reproducible evaluation report across command, pointing, injection, and voice tasks, including known gaps.</li>
+  <li>Packaging, release checks, a short offline demo, and focused engineering funded over the next few months.</li>
+  <li>Small hardware/CI budget to test on multiple desktops without cloud capture.</li>
+</ul>
+
+<h2>Who benefits</h2>
+<p>Researchers, journalists, activists, students, and privacy-conscious professionals—especially Persian and English speakers—who need an assistant on their own machine without an account, cloud dependency, or background listening. Developers also gain a transparent reference for typed, approval-based desktop agents.</p>
+
+<h2>What stays open</h2>
+<p>sky is open source under a permissive license with a public repository, plain Rust/GPUI, documented contracts, and an open eval harness. If it closed, users would lose an inspectable local assistant they can audit, extend, and run without a vendor account; Persian/RTL users and people handling sensitive material would be pushed back toward closed cloud assistants; and developers would lose a reference for typed, approval-based desktop agents.</p>
+
+<p><b>Links:</b> https://github.com/eyousefifar/sky · https://github.com/eyousefifar</p>
+</body>
+</html>

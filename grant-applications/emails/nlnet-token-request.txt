@@ -1,0 +1,10 @@
+To: token-request@nlnet.nl
+Subject: Token request
+
+Dear NLnet,
+
+I need you to validate my email account. Please send me a token for the email address I am sending this from.
+
+Thank you,
+Erfan Yousefifar
+eyousefifar@gmail.com

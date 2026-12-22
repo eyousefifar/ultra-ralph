@@ -1,0 +1,13 @@
+{
+  "name": "@ultra/engine",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "ultra-engine": "./src/main.ts"
+  },
+  "dependencies": {
+    "@sinclair/typebox": "^0.34.52",
+    "@ultra/contracts": "workspace:*"
+  }
+}

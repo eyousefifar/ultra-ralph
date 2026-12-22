@@ -1,0 +1,21 @@
+To: api-service@deepseek.com
+Cc: service@deepseek.com
+Subject: Open-source project support request — Erfan Yousefifar
+
+Hi DeepSeek team,
+
+I'm Erfan Yousefifar (GitHub: https://github.com/eyousefifar). I build local-first, open-source software in Rust and TypeScript and contribute to the open-source EZcall project.
+
+My public repositories include:
+- ultra-ralph — human-in-the-loop cockpit for graphs of coding agents: https://github.com/eyousefifar/ultra-ralph
+- sky — local-first desktop copilot in Rust + GPUI: https://github.com/eyousefifar/sky
+- jitsi-rust — Rust port of the Jitsi video bridge, focus, and XMPP stack: https://github.com/eyousefifar/jitsi-rust
+- persian-handwriting-ocr — Persian handwriting OCR with reproducible benchmarks: https://github.com/eyousefifar/persian-handwriting-ocr
+- EZcall contributions — call audio, encrypted recordings, LAN pairing, and Persian SMS anti-spam
+
+I use DeepSeek models heavily in my coding workflow (including DeepSeek V4.1 Flash via OpenCode). Do you offer developer support for public open-source projects—such as API credits, a developer program, or sponsorship? I'm applying for open-source grants and would be glad to share more details or links.
+
+Thank you,
+Erfan Yousefifar
+eyousefifar@gmail.com
++989034704227

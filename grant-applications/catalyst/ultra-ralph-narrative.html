@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Catalyst Fund Project Narrative — ultra-ralph</title>
+<style>
+  @page { size: Letter; margin: 0.75in; }
+  body { font-family: "Liberation Serif", Georgia, serif; font-size: 10.5pt; line-height: 1.35; color: #111; }
+  h1 { font-family: "Liberation Sans", Arial, sans-serif; font-size: 17pt; margin: 0 0 4pt 0; }
+  h2 { font-family: "Liberation Sans", Arial, sans-serif; font-size: 11.5pt; margin: 13pt 0 4pt 0; border-bottom: 0.6pt solid #999; padding-bottom: 2pt; }
+  h3 { font-family: "Liberation Sans", Arial, sans-serif; font-size: 10.5pt; margin: 9pt 0 2pt 0; }
+  .meta { font-family: "Liberation Sans", Arial, sans-serif; font-size: 9.5pt; color: #333; margin-bottom: 10pt; }
+  p { margin: 0 0 5pt 0; }
+  ul, ol { margin: 2pt 0 6pt 18pt; padding: 0; }
+  li { margin-bottom: 2pt; }
+  table { width: 100%; border-collapse: collapse; margin: 5pt 0 8pt 0; font-size: 9.5pt; }
+  th, td { border: 0.5pt solid #888; padding: 3pt 4pt; vertical-align: top; text-align: left; }
+  th { background: #eee; font-family: "Liberation Sans", Arial, sans-serif; }
+  .small { font-size: 9pt; color: #333; }
+</style>
+</head>
+<body>
+
+<h1>ultra-ralph: A Human-in-the-Loop Reliability Harness for AI-Assisted Research Software</h1>
+<div class="meta">
+Lead applicant: Erfan Yousefifar, independent systems and AI engineer<br>
+Email: eyousefifar@gmail.com · GitHub: https://github.com/eyousefifar/ultra-ralph<br>
+Project period: six months · Requested amount: $39,600
+</div>
+
+<h2>1. What problem or opportunity are you trying to address?</h2>
+
+<p>Generative coding agents can now produce useful research software at a speed that outruns the community's ability to verify it. A researcher can ask an agent to add a numerical method, repair a parser, update a dependency, or write a benchmark in minutes. The hard question is not whether the agent can produce a diff; it is whether a busy researcher can tell which diff is correct, reproducible, and safe to accept into code that other people rely on.</p>
+
+<p>Today that verification work is largely manual and ephemeral. Agent sessions live in chat logs or terminal scrollback. A reviewer sees a final diff but not the commands that produced it, the environment it ran in, the tests the agent chose to run, or the assumption that made a passing test meaningless. When the agent is wrong, the failure is often quiet: a test that tests the wrong thing, a hard-coded answer, an ignored edge case, or a dependency change that silently alters a result. Existing agent tools optimize for autonomy and speed. They do not consistently make evidence, approval, and reproducibility first-class outputs.</p>
+
+<p><b>ultra-ralph</b> is an open-source human-in-the-loop cockpit for graphs of coding agents. It already lets a developer compose a workflow on a canvas, approve a run, and watch each harness work in a real PTY terminal. This project will turn that prototype into a reusable <i>reliability harness</i> for research software teams. It will produce:</p>
+
+<ul>
+  <li>a structured evidence bundle for every agent run (task, prompts, model, environment, commands, diffs, test results, artifacts, and human approvals);</li>
+  <li>explicit approval checkpoints with a machine-readable record of who approved what and why;</li>
+  <li>scripted verification recipes that run independent checks before a change can be accepted;</li>
+  <li>deterministic replay of a recorded run's verification steps in a clean, pinned environment; and</li>
+  <li>an open benchmark and teaching examples showing where coding agents succeed, where they fail, and how human review changes outcomes.</li>
+</ul>
+
+<p>The outcome is not a better autonomous coder. It is a practical way for research software engineers, labs, and maintainers to use coding agents while keeping human accountability and reproducible evidence at the center.</p>
+
+<h2>2. How is the research software community addressing this issue today, and where are the gaps?</h2>
+
+<p>Research software teams currently rely on a patchwork of approaches: code review, continuous integration, notebooks, provenance tools, and whatever an agent framework happens to log. Each is valuable, but none closes the full loop for AI-assisted changes.</p>
+
+<ul>
+  <li><b>Code review and CI</b> check a proposed change, but usually start with the diff. They assume a human authored the change and can explain it. They do not capture the agent's task, intermediate commands, model identity, or the human decision to let a risky action proceed.</li>
+  <li><b>Agent frameworks and coding harnesses</b> compete on autonomy, tool breadth, and speed. Their transcripts are UI artifacts, not durable research records. They are not designed to be replayed by a third party or quoted as evidence in a paper or a lab notebook.</li>
+  <li><b>Agent-generated tests</b> can repeat the same misunderstanding as the code. A passing suite is weak evidence unless someone checks that the tests are independent, meaningful, and run against the right baseline.</li>
+  <li><b>Benchmarks</b> for coding agents usually score a final patch in isolation. They rarely measure the human-in-the-loop process: whether a reviewer had enough information to catch a bad change, how long verification took, or whether a successful run could be reproduced later.</li>
+  <li><b>Provenance and reproducibility tools</b> work at the level of data, environments, or published artifacts. They do not yet have a standard representation for the messy middle: an agent working in a terminal, asking for approval, running commands, and producing a change.</li>
+</ul>
+
+<p>The gap is therefore not a lack of agents or tests. The gap is a missing <b>reliability layer</b> that turns an agent session into bounded, inspectable, replayable evidence and makes human approval a recorded part of the scientific record. Without it, adoption of AI-assisted coding in research will remain difficult to audit and hard to teach.</p>
+
+<h2>3. What is your proposed approach? What is different about it? Why do you expect it to succeed? How is this team well-positioned?</h2>
+
+<h3>Activities and outputs</h3>
+<p>I will build the reliability layer directly on the existing ultra-ralph codebase and release it under a permissive open-source license (MIT or Apache-2.0). The six-month work has five concrete outputs:</p>
+
+<ol>
+  <li><b>Evidence Bundle v1 (specification and implementation).</b> A versioned JSON schema and writer that records each run's task definition, repository state, model/provider metadata, commands, terminal output, file diffs, test outcomes, generated artifacts, approval events, and redaction rules. The schema will be documented and validated in CI.</li>
+  <li><b>Approval and policy checkpoints.</b> Configurable gates for actions such as network access, package installation, destructive filesystem operations, and accepting a patch. Each gate records the human decision and the evidence shown at that moment.</li>
+  <li><b>Headless verification runner.</b> A CLI that replays a recorded run's verification recipe in a fresh, pinned environment, compares results to the recorded bundle, and reports reproducibility status. This lets a third party check a claim without trusting the original laptop.</li>
+  <li><b>Verification recipes and tests.</b> Reusable recipes that combine independent checks (unit tests, regression fixtures, static analysis, dependency and license checks, and small numerical sanity checks) so an accepted change has evidence beyond a model-written test.</li>
+  <li><b>Open benchmark and field guide.</b> A public benchmark of small, realistic research-software tasks based on public repositories, with both agent-only and human-approved workflows. A practical guide will show labs how to run a review session, interpret a bundle, and archive the record.</li>
+</ol>
+
+<h3>What is different</h3>
+<p>Most tools ask, “Can the agent finish the task?” ultra-ralph asks, “Can a reviewer establish that the result is trustworthy, reproduce the check, and see exactly where a human took responsibility?” The combination of real PTY execution, human approval gates, an evidence schema, and an independent replay runner is the distinctive contribution. It complements existing agent frameworks rather than replacing them: any harness that can run in a terminal can be observed and evaluated. It complements CI by generating portable evidence that can be attached to a pull request, a lab notebook, or a paper's artifact evaluation.</p>
+
+<h3>Feasibility and position</h3>
+<p>The prototype already exists as an Electron/React/TypeScript application with a canvas, run approval, and real PTY sessions. My public work demonstrates the relevant range: ultra-ralph (agent orchestration and human oversight), Persian Handwriting OCR (reproducible evaluation with writer-disjoint benchmarks and reported error rates), jitsi-rust (contract-first protocol implementation with byte-level fixtures), and sky (local-first Rust desktop software). I contribute to the open-source EZcall project across call audio, encrypted recordings, LAN pairing, and Persian SMS anti-spam. I work comfortably across Rust, TypeScript, testing, and protocol-level verification, and I have a public track record of writing down assumptions and measuring outcomes rather than only shipping demos.</p>
+
+<h3>User participation</h3>
+<p>I will recruit 5–10 pilot participants from research software labs, open-source maintainers, and graduate students who already use coding agents. Recruitment will be public through GitHub and community channels, with no prior relationship required. Pilot sessions will test whether a reviewer can answer three questions from the bundle alone: what was asked, what changed, and why the change was accepted. Feedback will shape the schema, the review UI, and the teaching guide before the final release. The project will also publish its issue tracker and design notes so contributors outside the pilot can participate.</p>
+
+<h3>Adapting to a changing AI landscape</h3>
+<p>The evidence bundle is deliberately model- and harness-neutral. It records capabilities and artifacts, not a specific vendor API. As models and agent frameworks change, the verification contract stays stable: run, observe, approve, and replay. New harnesses can add adapters without changing the archived evidence format.</p>
+
+<h2>4. Who will use or benefit from this work, and what difference will it make?</h2>
+
+<p>The primary users are:</p>
+<ul>
+  <li><b>Research software engineers and maintainers</b> who review AI-assisted contributions and need a defensible record of what changed and how it was checked;</li>
+  <li><b>Principal investigators, lab managers, and graduate students</b> who want to adopt coding agents without giving up reproducibility or accountability;</li>
+  <li><b>Reviewers and artifact-evaluation committees</b> who increasingly receive software produced with AI assistance and need a way to inspect the process, not just the final artifact; and</li>
+  <li><b>Educators and mentors</b> who teach research software practices and need concrete examples of where agents fail and where human judgment matters.</li>
+</ul>
+
+<p>Demand is visible in the public conversation around agentic coding: teams are enthusiastic about speed but uncertain about verification, security, and authorship. Public issues in agent tools repeatedly ask for audit logs, approval gates, and reproducible runs. The project meets that demand with something concrete that a lab can adopt in an afternoon: a bundle they can archive, a CLI they can run in CI, and a guide they can use in training. The broader difference is cultural: accepted changes come with evidence and a named human decision, not only a convincing chat response.</p>
+
+<h2>5. What are the risks, limitations, and potential unintended consequences?</h2>
+
+<table>
+  <tr><th>Risk</th><th>Mitigation or position</th></tr>
+  <tr>
+    <td><b>Scope creep across six months.</b> The full “trustworthy agent platform” vision is too large for one grant.</td>
+    <td>The proposal is deliberately limited to the evidence bundle, approval checkpoint, replay CLI, benchmark, and guide. Each has a milestone and a demonstrable artifact; optional UI polish is explicitly out of scope.</td>
+  </tr>
+  <tr>
+    <td><b>False confidence from a passing check.</b> A green replay result could be read as proof that the code is correct.</td>
+    <td>The bundle distinguishes <i>recorded</i>, <i>replayed</i>, and <i>reviewed</i> checks; it never claims semantic correctness. Documentation and the benchmark will include examples where all tests pass but a human catches a flawed assumption.</td>
+  </tr>
+  <tr>
+    <td><b>Non-determinism and environment drift.</b> Network access, hardware, and library versions can make replay fail for legitimate reasons.</td>
+    <td>Replay uses pinned environments, recorded dependency locks, and explicit tolerance for nondeterministic outputs. The report separates environmental mismatch from behavioral mismatch and preserves the original environment metadata.</td>
+  </tr>
+  <tr>
+    <td><b>Sensitive data in terminals or diffs.</b> Evidence capture can accidentally record credentials, private paths, or unpublished research.</td>
+    <td>Capture is local-first, with configurable redaction rules, path allowlists, and a preview before export. No data leaves the user's machine unless the user exports it. The default bundle excludes environment variables and home-directory paths.</td>
+  </tr>
+  <tr>
+    <td><b>Low adoption or maintenance burden.</b> A new format can become another tool nobody uses.</td>
+    <td>The schema is small, documented, and JSON-based; the CLI is a single entry point; the project ships examples and an importer pattern for existing agent logs. Pilot users are recruited before the final release, and the codebase stays in TypeScript/Rust with the existing public repository and CI.</td>
+  </tr>
+  <tr>
+    <td><b>Over-reliance on agent judgment.</b> Approval gates could become rubber stamps.</td>
+    <td>The UI surfaces the evidence needed for a decision, records review duration and optional rationale, and the guide teaches a short review protocol. The benchmark measures whether reviewers catch planted failures, not just whether they click approve.</td>
+  </tr>
+</table>
+
+<p><b>Limitations.</b> The project will not certify security, prove semantic correctness of scientific code, or support every language and build system. The benchmark will be small and not statistically representative of all research software. The tool is a verification aid, not a replacement for domain expertise or conventional peer review. These limitations will be stated in the README, the guide, and the final report.</p>
+
+<h2>6. What are the project's major activities and timeline?</h2>
+
+<table>
+  <tr><th>Months</th><th>Major activities</th><th>Milestone / deliverable</th></tr>
+  <tr>
+    <td>Month 1 (Apr 2027)</td>
+    <td>Audit the existing ultra-ralph runner; define the evidence model with input from pilot applicants; draft the bundle schema and threat model for sensitive capture.</td>
+    <td>Public design note + Evidence Bundle v0.1 schema and examples.</td>
+  </tr>
+  <tr>
+    <td>Month 2 (May 2027)</td>
+    <td>Implement bundle writer, redaction pipeline, and approval event capture; add schema validation to CI; build a minimal review summary view.</td>
+    <td>Runnable capture in ultra-ralph with tests and sample bundles.</td>
+  </tr>
+  <tr>
+    <td>Month 3 (Jun 2027)</td>
+    <td>Build the headless verification runner and pinned-environment replay; implement mismatch reporting; add first verification recipes.</td>
+    <td>Replay CLI v0.1 + reproducibility report format.</td>
+  </tr>
+  <tr>
+    <td>Month 4 (Jul 2027)</td>
+    <td>Create the benchmark tasks, fixtures, and scoring script; run baseline agent-only and human-approved trials; analyze failure modes.</td>
+    <td>Benchmark v1 with public tasks, results, and analysis notes.</td>
+  </tr>
+  <tr>
+    <td>Month 5 (Aug 2027)</td>
+    <td>Run pilot sessions with 5–10 external users; observe review behavior; fix usability and schema issues; write the field guide and tutorial.</td>
+    <td>Pilot report + draft field guide + revised release candidate.</td>
+  </tr>
+  <tr>
+    <td>Month 6 (Sep 2027)</td>
+    <td>Finalize documentation, accessibility review, license and release packaging; publish final report and archive artifacts.</td>
+    <td>ultra-ralph reliability layer v1.0, benchmark dataset, field guide, final report.</td>
+  </tr>
+</table>
+
+<p>All work will be completed by the end of September 2027. The repository and outputs will remain public throughout, with monthly progress notes and tagged releases.</p>
+
+<h2>7. How will you know whether the project has succeeded?</h2>
+
+<p>Success will be assessed against concrete, externally checkable evidence:</p>
+<ul>
+  <li><b>Specification and implementation:</b> Evidence Bundle v1.0 is published with a versioned JSON schema, examples, and a validator; all sample bundles pass CI validation.</li>
+  <li><b>Approval and replay:</b> A recorded run can be replayed by a second person on a clean machine using only the repository, pinned environment, and bundle; the tool reports and explains any mismatch. At least five end-to-end scenarios are covered by automated tests.</li>
+  <li><b>Independent verification recipes:</b> At least four recipe types (test suite, regression fixtures, dependency/license check, numerical or format sanity check) are documented and exercised on the benchmark.</li>
+  <li><b>Benchmark:</b> At least 12 public benchmark tasks with reproducible setup, run instructions, raw results, and a written failure-mode analysis are released. The analysis reports pass rates and how often human review catches failures that automated tests miss.</li>
+  <li><b>Pilot adoption and usability:</b> At least five external participants complete a pilot review session. At least four can answer the three core review questions from the bundle alone (task, change, reason for acceptance) in a short structured follow-up.</li>
+  <li><b>Reuse and documentation:</b> A new user can install the tool and produce a valid bundle by following the quickstart without private help. The field guide is published under CC BY 4.0 and the code under an OSI-approved license.</li>
+  <li><b>Community contribution:</b> The repository includes contribution guidelines, issue templates, and a public changelog; at least two external issues or pull requests are addressed during the project.</li>
+</ul>
+
+<p>If some targets are missed, the final report will state what was attempted, what evidence exists, and what remains. The aim is not to claim success by activity count but to leave the community with artifacts it can run, inspect, critique, and reuse.</p>
+
+</body>
+</html>

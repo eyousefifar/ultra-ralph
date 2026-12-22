@@ -1,4 +1,10 @@
-# Architecture
+# 00 — Architecture
+
+> **Historical note:** this document describes the original Electron app, which
+> was replaced by the Tauri 2 shell + Bun engine rewrite. The current stack and
+> implementation are documented in [`README.md`](../../README.md) and
+> [`docs/rewrite/`](../rewrite/README.md). Where stack decisions conflict,
+> `docs/rewrite/` and the new tree are authoritative.
 
 Audience: an implementation agent. Read this before any surface note.
 

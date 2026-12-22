@@ -1,0 +1,76 @@
+{
+  "schema": "ultra.workflow/1",
+  "id": "ultra/welcome",
+  "version": "1.0.0",
+  "name": "Welcome writer",
+  "description": "A short guided writing workflow: answer two questions, let an agent draft a greeting, then approve or revise it.",
+  "domain": "writing",
+  "entry": "brief",
+  "inputs": [
+    { "name": "audience", "mediaType": "text/plain", "required": true }
+  ],
+  "outputs": [
+    { "name": "greeting", "mediaType": "text/markdown", "path": "greeting.md" },
+    { "name": "approval", "mediaType": "application/json", "path": "approval.json", "schema": "schemas/approval.json" }
+  ],
+  "steps": [
+    {
+      "id": "brief",
+      "type": "gate",
+      "title": "Brief the greeting",
+      "needs": [],
+      "outputs": [
+        { "name": "brief", "mediaType": "application/json", "path": "brief.json", "schema": "schemas/brief.json" }
+      ],
+      "form": [
+        { "id": "audience", "label": "Who is this for?", "kind": "text", "required": true, "placeholder": "e.g. the design team", "maxLength": 200 },
+        { "id": "tone", "label": "Tone", "kind": "select", "required": true, "options": [
+          { "value": "friendly", "label": "Friendly" },
+          { "value": "formal", "label": "Formal" },
+          { "value": "playful", "label": "Playful" }
+        ] }
+      ],
+      "actions": [
+        { "id": "approve", "label": "Start writing", "kind": "primary" }
+      ],
+      "maxVisits": 5
+    },
+    {
+      "id": "draft",
+      "type": "agent",
+      "title": "Draft the greeting",
+      "needs": ["brief"],
+      "inputs": ["audience", "brief"],
+      "outputs": [
+        { "name": "greeting", "mediaType": "text/markdown", "path": "greeting.md" }
+      ],
+      "agent": { "role": "friendly writer", "harness": "grok" },
+      "prompt": "steps/draft.md",
+      "access": "write",
+      "checks": ["checks/greeting.json"],
+      "retry": { "max": 1, "on": "check", "feedback": true }
+    },
+    {
+      "id": "review",
+      "type": "gate",
+      "title": "Approve the greeting",
+      "needs": ["draft"],
+      "inputs": ["greeting", "brief"],
+      "outputs": [
+        { "name": "approval", "mediaType": "application/json", "path": "approval.json", "schema": "schemas/approval.json" }
+      ],
+      "form": [
+        { "id": "notes", "label": "Notes for the writer (optional)", "kind": "textarea", "required": false, "maxLength": 1000 }
+      ],
+      "actions": [
+        { "id": "approve", "label": "Approve", "kind": "primary" },
+        { "id": "revise", "label": "Revise", "kind": "secondary", "route": "draft" },
+        { "id": "reject", "label": "Reject", "kind": "danger" }
+      ],
+      "maxVisits": 3
+    }
+  ],
+  "capabilities": { "fs": { "write": ["greeting.md"] } },
+  "license": "free",
+  "requires": { "harnesses": ["grok"] }
+}

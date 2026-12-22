@@ -1,0 +1,1 @@
+{ "id": "greeting-not-empty", "type": "regex", "artifact": "greeting", "pattern": "\\S", "blocking": true }

@@ -1,13 +1,19 @@
 .DS_Store
 .env*
-/tmp/
 
-# app build/test artifacts
+# dependencies & local files
 node_modules/
-app/out/
-app/dist/
-app/release/
-app/test-results/
-app/playwright-report/
-app/.cache/
 zaitoken
+
+# rewrite workspace artifacts
+renderer/dist/
+engine/dist/
+e2e/test-results/
+playwright-report/
+src-tauri/target/
+src-tauri/binaries/
+src-tauri/gen/
+.tmp/
+
+# test artifacts
+test-results/

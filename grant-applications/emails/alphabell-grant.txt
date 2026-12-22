@@ -1,0 +1,20 @@
+To: hello@alphabell.com
+Subject: Grant application — ultra-ralph: measuring a human-approved loop for coding agents
+
+Hello Alphabell team,
+
+We want to build and measure a loop where coding agents propose changes, run reviewer-approved verification tasks, and use failure traces to improve the next attempt. The project is ultra-ralph, an open-source human-in-the-loop cockpit for graphs of coding agents.
+
+The concrete loop: a task graph runs coding agents in isolated real terminals; an explicit approval gate decides whether a risky action or proposed patch is accepted; scripted verification recipes (independent tests, regression fixtures, dependency and license checks, sanity checks) produce evidence; and the evidence bundle records what the agent did, what passed or failed, and where a human intervened. We will measure whether the loop reduces regressions and how often human review catches failures that automated tests miss.
+
+What exists now: a public prototype with canvas-based workflow composition, run approval, and real PTY terminals (https://github.com/eyousefifar/ultra-ralph). The grant would fund a six-month build of the evidence schema, approval checkpoints, headless replay/verification runner, a 12-task open benchmark, and a field guide.
+
+What will be tried, measured, and published: agent-only vs human-approved runs on the benchmark; pass rates, reviewer catch rate, replay reproducibility, and time-to-review; all code and results released openly.
+
+My public work also includes sky (local-first Rust + GPUI desktop copilot), jitsi-rust (Rust port of the Jitsi stack), Persian handwriting OCR, and contributions to EZcall. GitHub: https://github.com/eyousefifar
+
+I would be glad to send a fuller proposal or answer questions. Thank you for your time.
+
+Erfan Yousefifar
+eyousefifar@gmail.com
++989034704227

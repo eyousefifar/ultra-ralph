@@ -1,0 +1,34 @@
+{
+  "schema": "ultra.workflow/1",
+  "id": "ultra/word-count",
+  "version": "1.0.0",
+  "name": "Word count",
+  "description": "A deterministic package-owned tool that counts words and characters in your text. No model calls.",
+  "domain": "writing",
+  "entry": "count",
+  "inputs": [
+    { "name": "text", "mediaType": "text/plain", "required": true }
+  ],
+  "outputs": [
+    { "name": "stats", "mediaType": "application/json", "path": "stats.json", "schema": "schemas/stats.json" }
+  ],
+  "steps": [
+    {
+      "id": "count",
+      "type": "tool",
+      "title": "Count words and characters",
+      "needs": [],
+      "inputs": ["text"],
+      "outputs": [
+        { "name": "stats", "mediaType": "application/json", "path": "stats.json", "schema": "schemas/stats.json" }
+      ],
+      "tool": "count",
+      "checks": ["checks/stats.json"]
+    }
+  ],
+  "capabilities": { "fs": { "write": ["stats.json"] } },
+  "tools": [
+    { "id": "count", "path": "tools/count.mjs", "runtime": "node", "description": "Count words and characters" }
+  ],
+  "license": "free"
+}

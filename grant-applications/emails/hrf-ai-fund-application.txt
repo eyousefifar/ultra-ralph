@@ -1,0 +1,62 @@
+To: aifund@hrf.org
+Cc: ai@hrf.org
+Subject: AI for Individual Rights Grant Application — sky
+
+Dear HRF team,
+
+I tried submitting the Airtable form for the AI for Individual Rights Fund, but the form returned "Couldn't submit form — No response received." I am sending the completed application below so it is not lost. Please let me know if you want it entered another way.
+
+APPLICATION
+
+Applicant first and last name: Erfan Yousefifar
+Use/prefer a pseudonym: No
+Applicant email: eyousefifar@gmail.com
+Applicant title: Independent systems and AI engineer
+Project name: sky
+Project area of focus: Open Source
+Is the project Free and Open Source? Yes
+Applying in: Personal capacity
+Project location: Iran
+Personal social media handles: GitHub: https://github.com/eyousefifar (no other public social handles listed)
+References: Available on request.
+
+Project Description (Brief):
+sky is an active, local-first Rust + GPUI desktop copilot for Linux and macOS that acts only when invoked, uses typed actions instead of shell access, and runs local models without an account or background capture.
+
+Project Description (Detailed):
+sky is a native desktop copilot designed for explicit, user-initiated assistance. It can be invoked by hotkey, push-to-talk, CLI, or typed input, and it never listens or captures the screen in the background. Deterministic desktop commands run without any model call; the model only receives a closed set of typed actions and never gets shell, web, SQL, or credential access. Risky actions wait for local approval, screen content is treated as untrusted, and human input can interrupt an action immediately (Esc twice is the KillSwitch). Everything runs locally by default: no account, no API key, no cloud dependency. The interface supports English and Persian (RTL).
+
+How does your project relate to HRF's mission?
+HRF's AI for Individual Rights program supports open-source, privacy-protecting AI tools for activists and civil society. sky is built so users keep control: no account, no cloud dependency, no ambient microphone or screen capture, a closed typed-action schema, local approval gates for risky actions, and a human interrupt/KillSwitch. It is designed for people handling sensitive information under surveillance and for Persian/English speakers.
+
+Why should HRF fund your project?
+sky already has a working 7-crate Rust/GPUI workspace with 417 passing tests, local model verification, Linux/macOS backends, and a deterministic eval harness. Funding would close the gap between prototype and an installable, independently auditable release for at-risk users—something commercial assistants structurally do not provide. It advances HRF's goal of putting privacy-protecting, open-source AI in the hands of activists and civil society.
+
+How do you measure success of your project?
+Success metrics: (1) installable public beta on Linux and macOS; (2) full eval suite covering commands, pointing, injection, and voice published with pass/fail results; (3) at least 10 external testers from relevant communities complete a guided trial; (4) accessibility and Persian RTL review completed; (5) every release has reproducible build instructions and no network dependency for local tasks; (6) active issue tracker and documented gaps in STATE.md.
+
+Project Links:
+https://github.com/eyousefifar/sky
+
+Technical detail:
+sky is written in plain Rust + GPUI (no Electron/WebView/JS). Workspace crates: sky-core (action schema, EN/FA parser, settings), sky-platform (Linux X11/AT-SPI/portal and macOS backends, IPC, input monitor, KillSwitch), sky-model (local llama-server loopback supervisor, manifest SHA-256 verification), sky-speech (ASR/TTS adapters, barge-in), sky-agent (router, guards, approval), sky-app (GPUI binary/UI/i18n), sky-eval (deterministic eval harness). The model can only emit a closed 14-action typed schema; risky actions wait for local approval; screen frames are treated as untrusted with fresh-frame verification. Default suite: 417 tests pass, 0 fail, 13 ignored. Full setup and contracts are in docs/ and STATE.md.
+
+Adoption plan:
+Publish the beta and setup guide on GitHub; share reproducible eval results and a short offline demo; engage privacy, human-rights, Persian-language, and research-software communities; run guided trials and publish feedback; make contribution and security reporting easy; keep the repo inspectable and releases reproducible. Focus on Persian/English users and people under surveillance who need offline tools.
+
+Annual project budget: $50,000
+Funding requested: $25,000
+Use of funds:
+Engineering: ~$20,000 for implementation, packaging, accessibility/RTL fixes, and evaluation over six months. Hardware/CI: ~$3,000 for multi-desktop testing and build infrastructure. Documentation/community: ~$2,000 for guides, demo materials, and pilot support. No cloud service dependency is required for users.
+
+Prior funding:
+No prior funding for sky. No HRF funding received.
+
+Other information:
+I am an independent systems and AI engineer; public work includes sky, ultra-ralph, jitsi-rust, persian-handwriting-ocr, and contributions to EZcall. sky is open source under a permissive license. I am applying in a personal capacity.
+
+Attachment: sky-pitch.pdf (one-page project overview).
+
+Thank you,
+Erfan Yousefifar
+eyousefifar@gmail.com

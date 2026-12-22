@@ -1,0 +1,21 @@
+To: grantapps@futo.org
+Subject: FUTO Microgrant Application — sky (local-first desktop copilot)
+
+Hi FUTO team,
+
+I'm applying for a FUTO microgrant for sky, an open-source, local-first desktop copilot for Linux and macOS.
+
+sky is a native Rust + GPUI desktop app that acts only when invoked by hotkey, push-to-talk, CLI, or typed input. It never listens or captures the screen in the background. It runs local models by default with no account and no API key. The model receives only a closed 14-action typed schema—never shell, web, SQL, or credentials—and risky actions wait for local approval. Human input can interrupt an action immediately; Esc twice is the KillSwitch. The interface supports English and Persian (RTL).
+
+Current status: the public workspace has 7 crates and 417 passing tests (0 fail, 13 ignored on the default suite), with a deterministic eval harness, Linux X11/AT-SPI/portal backends, macOS backend, local model supervisor with SHA-256 verification, and documented gaps in STATE.md.
+
+The requested $5,000 microgrant would help fund a public installable beta: first-run setup and verified local model downloads, accessibility and RTL/Persian UI work, a reproducible evaluation report, packaging, and a short offline demo. It keeps the project independent and user-controlled rather than cloud-dependent.
+
+Repository: https://github.com/eyousefifar/sky
+More of my public work: https://github.com/eyousefifar
+
+Could you confirm country/payment eligibility for an independent developer based in Iran (or whether a different recipient/payment arrangement would be needed)? I would be glad to provide any additional information.
+
+Thank you,
+Erfan Yousefifar
+eyousefifar@gmail.com

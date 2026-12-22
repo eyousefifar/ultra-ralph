@@ -1,0 +1,1 @@
+{ "id": "stats-shape", "type": "json-schema", "artifact": "stats", "schema": "schemas/stats.json", "blocking": true }

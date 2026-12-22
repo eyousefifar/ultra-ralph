@@ -1,0 +1,2 @@
+-- Ultra Ralph engine SQL migrations
+-- Memory schema is created idempotently by the memory role on open.

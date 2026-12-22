@@ -1,0 +1,73 @@
+#!/usr/bin/env node
+// Codex app-server shim backed by omp + GLM. It implements the subset the app
+// uses (initialize, thread/start, turn/start) and returns `{ text }` on the turn.
+// No args launches the omp TUI for graph live runs.
+import { spawn } from "node:child_process";
+import readline from "node:readline";
+import { ask, MODEL } from "../lib/omp.mjs";
+
+const args = process.argv.slice(2);
+
+if (!args.includes("app-server")) {
+  const child = spawn("omp", ["--model", MODEL], {
+    cwd: process.cwd(),
+    stdio: "inherit",
+    env: process.env,
+  });
+  const forward = (signal) => {
+    try {
+      child.kill(signal);
+    } catch {
+      /* already gone */
+    }
+  };
+  process.on("SIGTERM", () => forward("SIGTERM"));
+  process.on("SIGINT", () => forward("SIGINT"));
+  child.on("exit", (code, signal) => {
+    if (signal) process.kill(process.pid, signal);
+    else process.exit(code ?? 1);
+  });
+} else {
+  let thread = 0;
+  const reply = (id, result) => {
+    process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id, result })}\n`);
+  };
+  const fail = (id, message) => {
+    process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id, error: { code: -32000, message } })}\n`);
+  };
+  const rl = readline.createInterface({ input: process.stdin });
+  rl.on("line", (line) => {
+    const trimmed = line.trim();
+    if (trimmed === "") return;
+    let msg;
+    try {
+      msg = JSON.parse(trimmed);
+    } catch {
+      return;
+    }
+    if (typeof msg.id !== "number") return;
+    if (msg.method === "initialize") {
+      reply(msg.id, {});
+      return;
+    }
+    if (msg.method === "thread/start") {
+      thread += 1;
+      reply(msg.id, { thread: { id: `omp-thread-${thread}` } });
+      return;
+    }
+    if (msg.method === "turn/start") {
+      const input = Array.isArray(msg.params?.input) ? msg.params.input : [];
+      const prompt = input
+        .filter((part) => part && part.type === "text" && typeof part.text === "string")
+        .map((part) => part.text)
+        .join("\n");
+      try {
+        reply(msg.id, { text: ask(prompt) });
+      } catch (err) {
+        fail(msg.id, String(err instanceof Error ? err.message : err).slice(0, 500));
+      }
+      return;
+    }
+    reply(msg.id, {});
+  });
+}

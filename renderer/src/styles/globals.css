@@ -1,0 +1,642 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+/* dark: variant keys off the midnight document attribute (docs/platform/ui-stack.md). */
+@custom-variant dark (&:where([data-theme='midnight'], [data-theme='midnight'] *));
+
+/*
+ * Token layer — the only place colors exist. Components consume tokens
+ * exclusively (no literal colors outside this file).
+ *
+ * cupertino (light): warm-neutral paper ground, crisp white panels, deep slate
+ * ink, refined indigo accent. midnight (dark): layered deep-navy surfaces with
+ * periwinkle accent ink.
+ */
+:root {
+  --radius: 12px;
+  --radius-control: 8px;
+
+  --background: #f3f4f7;
+  --foreground: #0f172a;
+  --card: #ffffff;
+  --card-foreground: #0f172a;
+  --popover: #ffffff;
+  --popover-foreground: #0f172a;
+  --primary: #2c3e8f;
+  --primary-foreground: #ffffff;
+  --secondary: #e9ecf2;
+  --secondary-foreground: #0f172a;
+  --muted: #edf0f5;
+  --muted-foreground: #5b667a;
+  --accent: #e8ecf5;
+  --accent-foreground: #0f172a;
+  --destructive: #dc2626;
+  --destructive-foreground: #ffffff;
+  --border: #d9dfe9;
+  --border-strong: #bfc8d8;
+  --input: #cfd6e3;
+  --ring: #2c3e8f;
+
+  --text-3: #7c879b;
+  --bg-code: #f4f6fa;
+  --bg-raised: #ffffff;
+  --surface-hover: #e9edf5;
+  --accent-soft: rgba(44, 62, 143, 0.09);
+  --accent-ink: #2c3e8f;
+  --overlay: rgba(15, 23, 42, 0.42);
+  --elev-rest: 0 1px 2px rgba(15, 23, 42, 0.06), 0 1px 3px rgba(15, 23, 42, 0.04);
+  --elev-float: 0 18px 42px -14px rgba(15, 23, 42, 0.24), 0 4px 12px rgba(15, 23, 42, 0.08);
+  --shadow-pop: 0 24px 56px -18px rgba(15, 23, 42, 0.3), 0 6px 18px rgba(15, 23, 42, 0.1);
+  --status-green: #16a34a;
+  --status-red: #dc2626;
+  --status-orange: #d97706;
+  --status-yellow: #ca8a04;
+  --canvas-dot: #c8d0de;
+  --canvas-glow: rgba(44, 62, 143, 0.055);
+}
+
+[data-theme="midnight"] {
+  --radius: 12px;
+  --radius-control: 8px;
+
+  --background: #0b1120;
+  --foreground: #e8eef9;
+  --card: #121b2e;
+  --card-foreground: #e8eef9;
+  --popover: #17233a;
+  --popover-foreground: #e8eef9;
+  --primary: #4f66d8;
+  --primary-foreground: #ffffff;
+  --secondary: #0e1627;
+  --secondary-foreground: #e8eef9;
+  --muted: #0f1728;
+  --muted-foreground: #9aa8c0;
+  --accent: #1a2740;
+  --accent-foreground: #e8eef9;
+  --destructive: #ef4444;
+  --destructive-foreground: #ffffff;
+  --border: rgba(148, 163, 184, 0.16);
+  --border-strong: rgba(148, 163, 184, 0.3);
+  --input: rgba(148, 163, 184, 0.22);
+  --ring: #93a8ff;
+
+  --text-3: #6f7f9c;
+  --bg-code: #0d1526;
+  --bg-raised: #17233a;
+  --surface-hover: #1a2842;
+  --accent-soft: rgba(147, 168, 255, 0.14);
+  --accent-ink: #93a8ff;
+  --overlay: rgba(2, 6, 23, 0.66);
+  --elev-rest: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --elev-float: 0 20px 48px -14px rgba(0, 0, 0, 0.65), 0 4px 14px rgba(0, 0, 0, 0.35);
+  --shadow-pop: 0 28px 64px -18px rgba(0, 0, 0, 0.75), 0 8px 20px rgba(0, 0, 0, 0.45);
+  --status-green: #34d399;
+  --status-red: #f87171;
+  --status-orange: #fbbf24;
+  --status-yellow: #facc15;
+  --canvas-dot: #2a3a57;
+  --canvas-glow: rgba(79, 102, 216, 0.12);
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  /* design tokens beyond the shadcn set, exposed as utilities (bg-code, text-text-3, …) */
+  --color-code: var(--bg-code);
+  --color-raised: var(--bg-raised);
+  --color-surface-hover: var(--surface-hover);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-ink: var(--accent-ink);
+  --color-overlay: var(--overlay);
+  --color-text-3: var(--text-3);
+  --color-status-green: var(--status-green);
+  --color-status-red: var(--status-red);
+  --color-status-orange: var(--status-orange);
+  --color-status-yellow: var(--status-yellow);
+
+  /* depth: resting + floating shadows, theme-specific */
+  --shadow-card: var(--elev-rest);
+  --shadow-float: var(--elev-float);
+  --shadow-pop: var(--shadow-pop);
+
+  --font-sans:
+    -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", "SF Pro Text", "Helvetica Neue", system-ui, sans-serif;
+  --font-mono: "SF Mono", ui-monospace, Menlo, "JetBrains Mono", monospace;
+
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: var(--radius-control);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+@layer utilities {
+  /* hiddenInset titlebar: the bar drags the window; controls opt out */
+  .drag-region {
+    -webkit-app-region: drag;
+  }
+  .no-drag {
+    -webkit-app-region: no-drag;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  html {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+  body {
+    @apply bg-background font-sans text-foreground;
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.5;
+    transition:
+      background-color 0.2s ease,
+      color 0.2s ease;
+  }
+  ::selection {
+    background: var(--accent-soft);
+    color: var(--foreground);
+  }
+  :where(button, a, input, textarea, select, [tabindex]):focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+  input::placeholder,
+  textarea::placeholder {
+    color: var(--text-3);
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-strong) transparent;
+  }
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--border-strong);
+    border: 2px solid transparent;
+    border-radius: 999px;
+    background-clip: padding-box;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--text-3);
+    border: 2px solid transparent;
+    background-clip: padding-box;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Agent cards sit on xyflow nodes. The node chrome stays invisible. */
+.react-flow__node-agent {
+  padding: 0;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  width: 176px;
+  height: 112px;
+}
+.react-flow__node-agent.selected,
+.react-flow__node-agent:focus {
+  box-shadow: none;
+}
+.react-flow__node-agent .node-card:hover {
+  border-color: var(--accent-ink);
+  box-shadow: var(--elev-float);
+}
+.react-flow__node-agent.selected .node-card {
+  border-color: var(--accent-ink);
+  box-shadow:
+    0 0 0 3px var(--accent-soft),
+    var(--elev-float);
+}
+.react-flow__attribution {
+  display: none;
+}
+.graph-surface {
+  background-color: var(--background);
+  background-image: radial-gradient(ellipse 75% 55% at 50% 0%, var(--canvas-glow), transparent 72%);
+}
+.graph-surface .react-flow {
+  background: transparent;
+}
+/* Minimap is a card (design/ui `.minimap`): 140x72, themed fill/border. The
+   xyflow default is a 200x150 white rectangle that flashes in midnight. */
+.react-flow__minimap.ultra-minimap {
+  width: 140px;
+  height: 72px;
+  margin: 12px;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--card);
+  box-shadow: var(--elev-float);
+}
+.react-flow__minimap.ultra-minimap .react-flow__minimap-svg {
+  display: block;
+  width: 140px;
+  height: 72px;
+}
+/* Zoom cluster is a vertical card (design/ui `.zoom`), not bare text. */
+.react-flow__panel.ultra-zoom-panel {
+  margin: 12px;
+}
+.g-pip {
+  position: absolute;
+  left: -5px;
+  top: 16px;
+  width: 9px;
+  height: 9px;
+  border-radius: 99px;
+  background: var(--text-3);
+  border: 2px solid var(--card);
+  box-shadow: 0 0 0 1px var(--border-strong);
+}
+.g-pip[data-status="running"] {
+  background: var(--accent-ink);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.g-pip[data-status="ok"] {
+  background: var(--status-green);
+}
+.g-pip[data-status="failed"] {
+  background: var(--status-red);
+}
+.g-pip[data-status="blocked"],
+.g-pip[data-status="killed"] {
+  background: var(--status-orange);
+}
+.react-flow__node-agent .react-flow__handle.g-connect {
+  z-index: 2;
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--accent-ink);
+  background: var(--card);
+  border-radius: 99px;
+  box-shadow: 0 0 0 3px var(--accent-soft);
+  transition:
+    transform 0.15s ease,
+    background-color 0.15s ease;
+}
+.react-flow__node-agent .react-flow__handle.g-connect:hover {
+  transform: scale(1.18);
+  background: var(--accent-ink);
+}
+.react-flow__node-agent .react-flow__handle.agent-target {
+  z-index: 1;
+  width: 100% !important;
+  height: 100% !important;
+  left: 0 !important;
+  top: 0 !important;
+  transform: none !important;
+  border: none;
+  border-radius: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+.react-flow.is-linking .react-flow__handle.agent-target {
+  pointer-events: all;
+}
+.react-flow__edge-path {
+  stroke: var(--accent-ink);
+}
+.cm-file-link {
+  color: var(--accent-ink);
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.memory-setup {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 20px;
+  max-width: 960px;
+  min-height: 0;
+  overflow: auto;
+  padding: 28px;
+}
+.memory-setup p {
+  margin: 0;
+  max-width: 68ch;
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--muted-foreground);
+}
+.memory-providers {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+.memory-providers .card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--card);
+  padding: 18px;
+  box-shadow: var(--elev-rest);
+}
+.memory-providers h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.memory-providers label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted-foreground);
+}
+.memory-providers input,
+.mem-col input,
+.mem-graph-col input {
+  height: 34px;
+  color: var(--foreground);
+  background: var(--background);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  padding: 6px 10px;
+  font-size: 13px;
+  outline: none;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+.memory-providers input:focus,
+.mem-col input:focus,
+.mem-graph-col input:focus {
+  border-color: var(--ring);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 18%, transparent);
+}
+.memory-providers .meta {
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.seg {
+  display: flex;
+  width: fit-content;
+  gap: 2px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--secondary);
+  padding: 2px;
+}
+.seg button {
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  padding: 5px 12px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted-foreground);
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+.seg button:hover {
+  color: var(--foreground);
+}
+.seg button[aria-pressed="true"] {
+  background: var(--card);
+  color: var(--accent-ink);
+  box-shadow: var(--elev-rest);
+}
+.memory-live {
+  display: grid;
+  flex: 1;
+  min-height: 0;
+  grid-template-columns: 300px 300px minmax(0, 1fr);
+  overflow: hidden;
+  background: var(--background);
+}
+.mem-col,
+.mem-graph-col {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 12px 0;
+}
+.mem-col {
+  border-right: 1px solid var(--border);
+  background: var(--card);
+}
+.mem-graph-col {
+  background: var(--background);
+}
+.mem-col-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.mem-col-head h3 {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.mem-col .meta,
+.mem-graph-col .meta,
+.mem-item .meta,
+.m-node .meta {
+  color: var(--muted-foreground);
+  font-size: 11.5px;
+}
+.vlist {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  margin: 0 -12px;
+  padding: 0 12px;
+}
+.mem-item {
+  display: block;
+  width: 100%;
+  min-height: 66px;
+  overflow: hidden;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+  padding: 10px 10px 8px;
+  text-align: left;
+  color: var(--foreground);
+  transition: background-color 0.15s ease;
+}
+.mem-item:hover {
+  background: var(--surface-hover);
+}
+.mem-item.on {
+  background: var(--accent-soft);
+  box-shadow: inset 2px 0 0 var(--accent-ink);
+}
+.mem-item.closed {
+  opacity: 0.62;
+}
+.mem-item strong {
+  display: block;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mem-canvas {
+  position: relative;
+  min-height: 0;
+  flex: 1;
+  overflow: hidden;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  background-color: var(--background);
+  background-image: radial-gradient(circle, var(--canvas-dot) 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+.mem-canvas.is-panning,
+.mem-canvas.is-panning .m-node {
+  cursor: grabbing;
+}
+.mem-world {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+}
+.mem-edges {
+  position: absolute;
+  left: 0;
+  top: 0;
+  overflow: visible;
+}
+.mem-canvas .edge-line {
+  fill: none;
+  stroke: var(--accent-ink);
+  stroke-width: 1.5;
+  pointer-events: none;
+  marker-end: url(#mem-arrow);
+}
+.mem-canvas .edge-line.supersedes {
+  stroke: var(--status-orange);
+}
+.mem-canvas .m-node {
+  position: absolute;
+  z-index: 1;
+  width: 168px;
+  height: 78px;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow: var(--elev-rest);
+  padding: 9px 11px;
+  text-align: left;
+  color: var(--foreground);
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+.mem-canvas .m-node:hover {
+  border-color: var(--accent-ink);
+}
+.mem-canvas .m-node.on {
+  border-color: var(--accent-ink);
+  box-shadow:
+    0 0 0 3px var(--accent-soft),
+    var(--elev-float);
+}
+.mem-canvas .m-node.closed {
+  opacity: 0.62;
+}
+.mem-canvas .m-node strong {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.mem-canvas .m-node .meta {
+  display: block;
+  margin-top: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mem-canvas .zoom {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--card);
+  box-shadow: var(--elev-float);
+}
+.mem-canvas .zoom button {
+  width: 28px;
+  height: 28px;
+  border: 0;
+  background: var(--card);
+  color: var(--foreground);
+  transition: background-color 0.15s ease;
+}
+.mem-canvas .zoom button:hover {
+  background: var(--surface-hover);
+}
+.mem-canvas .zoom button + button {
+  border-top: 1px solid var(--border);
+}

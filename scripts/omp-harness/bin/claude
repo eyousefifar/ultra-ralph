@@ -1,0 +1,18 @@
+#!/usr/bin/env node
+// Claude Code stream-json shim backed by omp + GLM. The app invokes
+//   claude -p --output-format stream-json --verbose --permission-mode <mode>
+// and writes the prompt to stdin. Emit the one result line takeStreamText reads.
+import { ask, stdin } from "../lib/omp.mjs";
+
+const args = process.argv.slice(2);
+const readOnly = args.includes("plan");
+const prompt = await stdin();
+try {
+  const text = ask(prompt, { readOnly });
+  process.stdout.write(`${JSON.stringify({ type: "result", subtype: "success", is_error: false, result: text })}\n`);
+} catch (err) {
+  process.stdout.write(
+    `${JSON.stringify({ type: "result", subtype: "error", is_error: true, result: String(err instanceof Error ? err.message : err).slice(0, 500) })}\n`,
+  );
+  process.exitCode = 1;
+}

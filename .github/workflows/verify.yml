@@ -1,7 +1,7 @@
-# Full verify chain on every push/PR. macOS arm64 is REQUIRED, not a preference:
-# the e2e visual baselines (e2e/frames.spec.ts-snapshots/*-darwin.png) are
-# darwin-cut, and the PTY suites need real Node (the check-node guard refuses
-# the Bun shim; runners ship real Node via setup-node).
+# Full verify chain for the Tauri shell + Bun engine + React renderer rewrite.
+# Browser E2E runs against Vite preview + real engine roles on Linux Chromium;
+# macOS arm64 is covered by the same unit/contract/type/build suite and a Tauri
+# debug shell build (tauri-driver has no macOS support; see docs/rewrite).
 name: verify
 
 on:
@@ -15,58 +15,104 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  verify:
-    runs-on: macos-14
+  linux:
+    runs-on: ubuntu-latest
     timeout-minutes: 45
-    defaults:
-      run:
-        working-directory: app
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: oven-sh/setup-bun@v2
         with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: app/package-lock.json
+          bun-version: 1.5.0
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install Tauri Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev \
+            libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev
       - name: Install dependencies
-        run: npm ci
-      - name: Verify (typecheck + ratchet + unit + build + e2e)
-        run: npm run verify
+        run: bun install --frozen-lockfile
+      - name: Audit boundaries
+        run: bun run audit
+      - name: Typecheck
+        run: bun run check
+      - name: Ratchet
+        run: bun run ratchet
+      - name: Format check
+        run: bun run fmt:check
+      - name: Lint
+        run: bun run lint
+      - name: Unit + contract tests
+        run: bun run test
+      - name: AOT test audit
+        run: bun run test:aot
+      - name: Build renderer
+        run: bun run build:renderer
+      - name: Build engine sidecar
+        run: bun run build:engine
+      - name: Shell tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml
+      - name: Compiled sidecar smoke
+        run: bun run smoke:sidecar
+      - name: Install Playwright Chromium
+        run: bun x playwright install --with-deps chromium
+      - name: Browser E2E
+        run: bun run scripts/e2e.ts --skip-build
+      - name: Tauri debug shell build
+        run: bun x @tauri-apps/cli build --debug --no-bundle
       - name: Upload failure artifacts
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: test-results
-          path: app/test-results
+          name: linux-test-results
+          path: |
+            playwright-report
+            test-results
+            e2e/test-results
           if-no-files-found: ignore
 
-  linux-unit:
-    # The e2e baselines are macOS-cut, but typecheck/unit/build must also be
-    # green on Linux so platform regressions (native PTY, SQLite, imports) are
-    # caught before a release.
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    defaults:
-      run:
-        working-directory: app
+  macos:
+    runs-on: macos-14
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: oven-sh/setup-bun@v2
         with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: app/package-lock.json
+          bun-version: 1.5.0
+      - uses: dtolnay/rust-toolchain@stable
       - name: Install dependencies
-        run: npm ci
-      - name: Typecheck
-        run: npm run typecheck
-      - name: Unit tests
-        run: npm run test:unit
-      - name: Build
-        run: npm run build
-      - name: Install Xvfb
-        run: sudo apt-get update && sudo apt-get install -y xvfb
-      - name: E2E (headless X)
-        # The mac job owns the perf budget and the platform visual baselines.
-        # Linux runs the functional suite under Xvfb.
-        run: xvfb-run -a npm run test:e2e -- --grep-invert "40-node canvas"
+        run: bun install --frozen-lockfile
+      - name: Audit + typecheck + ratchet + format + lint
+        run: |
+          bun run audit
+          bun run check
+          bun run ratchet
+          bun run fmt:check
+          bun run lint
+      - name: Unit + contract tests
+        run: bun run test
+      - name: AOT test audit
+        run: bun run test:aot
+      - name: Build renderer + arm64 engine sidecar
+        run: |
+          bun run build:renderer
+          bun run build:engine
+      - name: Shell tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml
+      - name: Compiled sidecar smoke
+        run: bun run smoke:sidecar
+      - name: Install Playwright Chromium
+        run: bun x playwright install --with-deps chromium
+      - name: Browser E2E
+        run: bun run scripts/e2e.ts --skip-build
+      - name: Tauri debug shell build
+        run: bun x @tauri-apps/cli build --debug --no-bundle
+      - name: Upload failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-test-results
+          path: |
+            playwright-report
+            test-results
+            e2e/test-results
+          if-no-files-found: ignore

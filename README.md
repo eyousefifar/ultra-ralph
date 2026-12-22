@@ -1,108 +1,117 @@
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="docs/assets/readme/light.svg">
-    <img alt="Ultra Ralph — A human-in-the-loop cockpit for graphs of coding agents." src="docs/assets/readme/dark.svg" width="100%">
-  </picture>
-</p>
+# Ultra Ralph
 
-**A local-first cockpit for graphs of coding-agent nodes.** You compose agents on a canvas, approve a run, watch each harness work in a real terminal, and complete the node by quitting the harness.
+**A local-first cockpit for graphs of coding-agent nodes and installable workflow packages.** Compose agents on a canvas, approve the run, answer gates, and get checked outputs without opening a terminal.
 
-Ultra Ralph is a **human-in-the-loop cockpit**, not an autonomous orchestrator. Edges register agents in one flow; they do not pipe one agent's output into the next. You stay the one who decides.
+Ultra Ralph is a **human-in-the-loop cockpit**, not an autonomous orchestrator. Edges register agents in one flow; they do not pipe one agent's output into the next.
 
-Built with Electron + electron-vite, React 19, MobX, TypeBox, Radix/Tailwind, `@xyflow/react`, CodeMirror 6, and `@xterm/xterm`.
+Built with a tiny **Tauri 2 (Rust) shell**, a **Bun-compiled TypeScript engine** (`ultra-engine --role run|memory`), and the existing **React 19 / MobX renderer** (Radix/Tailwind, `@xyflow/react`, CodeMirror 6, xterm.js 6) hosted in the system webview. Loopback HTTP + binary WebSocket is the data plane; Tauri IPC carries only shell/native actions.
+
+## Architecture
+
+```
+ultra-shell (Tauri 2, Rust)
+  window, native dialogs/theme/opener, updater, single-instance, prefs
+  supervisor for two sidecar processes; crash fence; macOS App Nap guard
+        │ Tauri invoke/events (small control JSON)
+ultra-renderer (React 19 + MobX, no Node/fs)  ── window.ultra bridge
+        │ 127.0.0.1:<port> bearer token
+        │ HTTP /v1/rpc  ·  text WS /v1/events  ·  binary WS /v1/pty
+ultra-engine (one Bun-compiled binary, two processes)
+  --role run    : run state machine, PTYs (Bun.Terminal), harness adapters,
+                  Studio/Chat, workflow runtime, checks, safe project fs, UI broker
+  --role memory : bun:sqlite memory store, provider probes, CLI ask (vectors never leave)
+```
+
+- **Shell source:** `src-tauri/` (see [`src-tauri/README.md`](src-tauri/README.md)).
+- **Engine source:** `engine/` (contracts shared in `packages/contracts/`).
+- **Renderer source:** `renderer/` (MobX stores, bridge in `renderer/src/bridge/`).
+- **Design/ADR reference:** [`docs/rewrite/`](docs/rewrite/README.md) and [`docs/rewrite/IMPLEMENTATION.md`](docs/rewrite/IMPLEMENTATION.md).
+- **Legacy implementation notes:** [`docs/implementation/`](docs/implementation/00-architecture.md) describe the pre-rewrite Electron design; where stack decisions conflict, `docs/rewrite/` is authoritative.
 
 ## Features
 
-- **Agent graph canvas** — compose agents into a graph; per-node inspector, MiniMap, prompt pinning, undo, and clipboard.
-- **Live PTY execution** — each graph agent runs its harness CLI inside a real PTY in the Execution tab. Answer prompts directly; quit the harness to complete the node.
-- **Mock runs** — deterministic fixtures play a run without any harness, for development and review.
-- **Studio** — markdown editor plus a harness session: versions, `## Reads` links, final-form compile, publish.
-- **Chat** — one harness turn returns a JSON plan that adds agents and documents to the graph.
-- **Memory** — local provider setup, authored facts and memories, and a neighborhood graph backed by `node:sqlite`.
-- **Persistence** — project `.graph`, `.studio.json`, and `.chat.json` files; atomic writes; userData prefs; quit-time flush.
-
-## A live run
-
-- One agent runs at a time, in canvas order. The review sheet says so before every run.
-- **Completion is the harness exit.** Exit 0 after output completes that agent and starts the next. Exit before any output, or a non-zero exit, fails it. The host may retry at most twice. Nothing scans the screen for a sentinel.
-- **Stop kills only the waiting agent.** Agents not yet started stay queued.
-- **Replay is mock-only.** A live run has no checkpoint to restart from.
-- **No agent-to-agent handoff.** The graph schedules agents; it does not pipe output between them.
-
-## Supported harnesses
-
-| Agent kind | Binary | Status |
-| --- | --- | --- |
-| `zcode` | `droid` | First-class (verified) |
-| `grok` | `grok` | First-class (verified; ACP adapter verified against omp/GLM) |
-| `claude` | `claude` | Stream-json adapter verified against omp/GLM; no real Claude binary run |
-| `codex` | `codex` | Experimental — partial app-server client; adapter verified against omp/GLM |
-| `gemini` | `gemini` | Stream-json adapter verified against omp/GLM; no real Gemini binary run |
-
-Experimental harnesses are available but should be treated as unverified against the vendor CLI. `npm run test:e2e:harness` runs the adapter matrix against the GLM subscription in `omp` (`scripts/omp-harness/`); it calls real models and is not part of `verify`. Live graph runs open the harness TUI in the Execution tab. Chat, Studio, and Memory use headless turns because they have no terminal.
+- **Client and Developer modes** — a visible mode switch in the shell. Client mode keeps the consumer surfaces (Workflows, Timeline, Chat); Developer mode adds the agent graph, Studio, Execution, and Memory.
+- **Marketplace and Runner** — install a bundled workflow (or local folder / signed `.ultra` release), fill inputs, follow the step checklist, approve or revise gates, preview artifacts, and reopen run history. Studio-authored workflow packages can be installed straight into the Library with **Add to Workflows**. The Runner never exposes the canvas, PTY, or harness plumbing.
+- **Workflow packages** — `workflow.json` manifests with typed inputs/outputs, agent/tool/gate steps, checks, capabilities, budgets, setup consent, and signed releases (`bun run workflow -- ...`).
+- **Gates** — durable pause/checkpoint/resume, form fields, route-back revise loops, audit artifacts and server-side validation.
+- **Generative UI tools** — per-run MCP bridge for `ask_user`, declarative UI surfaces, and harness tools; interactive surface requests route to the renderer through the engine UI broker.
+- **Agent graph canvas** — compose agents, per-node inspector, MiniMap, prompt pinning, undo/clipboard.
+- **Live PTY execution** — each graph agent's harness CLI runs in a real PTY owned by the engine (`Bun.Terminal`, 4 MB ring, flow control, generation tokens). One agent at a time in canvas order; nothing pipes transcripts; Stop kills only the waiting agent.
+- **Mock runs** — deterministic fixtures play a run without any harness.
+- **Studio** — markdown editor plus harness session: versions, `## Reads` links, final-form compile, publish.
+- **Chat** — one harness turn returns a JSON plan that adds agents/documents to the graph.
+- **Memory** — local provider setup, authored facts/memories, neighborhood graph backed by `bun:sqlite` in its own crash-isolated engine role.
+- **Persistence** — project `.graph`, `.studio.json`, `.chat.json`; shell-owned `ultra-state.json` v2 prefs with atomic writes and quit-time flush.
 
 ## Getting started
 
-Requires **Node 20+** (Node 24 recommended) — real Node, not a Bun shim. On machines where `~/.bun/bin/node` shadows Homebrew's Node, PTY tests deliver no data under Bun; the test scripts refuse the shim up front (`scripts/check-node.mjs`, override with `ULTRA_ALLOW_BUN=1`).
+Requirements: **Bun 1.5+**, Rust/cargo, and the system webview toolchain (on Linux: `libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev`; macOS: Xcode command line tools). Playwright Chromium is needed for browser E2E.
 
 ```bash
-cd app
-npm ci
-npm run dev
+bun install
+bun run build              # Vite renderer + compiled Bun engine sidecar
+bun run build:engine       # src-tauri/binaries/ultra-engine-<host-triple>
+bun run dev                # tauri dev
+bun run build:app          # tauri release bundle (host platform)
 ```
 
-Harness binaries are resolved in this order:
+Harness binaries are resolved by the engine in this order:
 
 1. `ULTRA_LIVE_CLI` / `ULTRA_LIVE_CLI_<AGENT>` (explicit override)
-2. A path saved in the app's harness settings
-3. The login-shell `PATH` (macOS GUI apps do not inherit it automatically)
-4. Common locations such as `/opt/homebrew/bin`, `/usr/local/bin`, `~/.local/bin`, `~/.cargo/bin`, and `~/.bun/bin`
+2. Login-shell `PATH` (the shell merges it before spawning the engine)
+3. `PATH`
+4. Common locations (`/opt/homebrew/bin`, `/usr/local/bin`, `~/.local/bin`, `~/.cargo/bin`, `~/.bun/bin`)
 
-Without a resolved binary, Live is disabled and the review sheet explains which harness is missing. Mock runs work without any harness.
+Without a resolved binary, Live is disabled and the review sheet explains which harness is missing; mock runs still work.
 
-## Scripts (run from `app/`)
+## Scripts
 
 | Command | What it does |
 | --- | --- |
-| `npm run dev` | electron-vite dev server + app |
-| `npm run build` | Build main/preload/renderer and bundle run-host, memory-host, UI bridge, workflow CLI |
-| `npm run typecheck` | TypeScript (node + web configs) |
-| `npm run test:unit` | Vitest unit suites |
-| `npm run test:e2e` | Build, then headless Playwright e2e against the source build (Xvfb; no desktop windows) |
-| `npm run test:e2e:packaged` | Playwright smoke against a packaged app |
-| `npm run test:e2e:harness` | On-demand adapter matrix against omp/GLM (calls real models) |
-| `npm run workflow -- compile <dir>` | Compile a workflow package; `--write-lock` writes `workflow.lock.json` |
-| `npm run workflow -- run <dir>` | Run a package headlessly with the deterministic fake executor |
-| `npm run verify` | typecheck + ratchet + unit + build + e2e (real Node required; runs in CI) |
-| `npm run verify:release` | Release gate report |
-| `npm run dist` | electron-builder arm64 package (output in `app/release/`) |
+| `bun run dev` | Tauri dev shell + Vite dev renderer |
+| `bun run dev:renderer` | Renderer-only Vite dev server |
+| `bun run build` | Build renderer and host engine sidecar |
+| `bun run build:app` | Build everything and run `tauri build` |
+| `bun run check` | Type-check contracts, engine, renderer (`bun check`) |
+| `bun run audit` | Boundary audit (no Electron/node-pty/node:sqlite/unsafe Tauri imports) |
+| `bun run ratchet` | File-length and `@ts-expect-error` ratchet |
+| `bun run lint` / `bun run fmt:check` | Built-in Bun linter (type-aware) / formatter check |
+| `bun run test` | Engine + contracts tests, then renderer DOM tests (jsdom) |
+| `bun run test:aot` | Engine/contract tests under Bun AOT |
+| `bun run test:e2e` | Browser E2E: Playwright Chromium against Vite preview + real engine roles |
+| `bun run test:e2e:visual` | Frame visual baselines (`ULTRA_VISUAL=1`) |
+| `bun run test:e2e:harness` | Opt-in live omp/GLM matrix through the real harness adapters |
+| `bun run smoke:sidecar` | Compiled sidecar both roles + embedded mock run smoke |
+| `bun run verify` | audit + check + ratchet + test + build + sidecar smoke + E2E |
+| `bun run workflow -- <cmd>` | Workflow CLI: compile/run/test/keygen/pack/verify/publish/yank |
+| `bun run verify:release` / `verify:providers` | Honest gate reports |
+| `cd src-tauri && cargo test` | Rust shell unit + supervisor integration tests |
 
-`test:e2e` and `verify` never reuse the operator's display. On Linux the runner starts its own Xvfb, fetching the `xvfb` package into `app/.cache/xvfb` if needed. Set `ULTRA_ALLOW_VISIBLE=1` only when you want windows on screen.
+Default `verify`/E2E make **no live model calls**. Real harness checks against a configured `omp` subscription remain opt-in (`scripts/omp-harness/`).
+
+## Harness support
+
+| Agent kind | Binary | Structured path | Interactive path |
+| --- | --- | --- | --- |
+| `grok` | `grok` | ACP (`agent … stdio`) + Grok plan | PTY TUI |
+| `omp` | `omp` | ACP (`omp acp`) + `omp models --json` | PTY TUI |
+| `zcode` | `droid` | headless/events + ZCode provider catalog | PTY TUI |
+| `codex` | `codex` | app-server JSON-RPC + `model/list` | PTY TUI |
+| `claude` | `claude` | stream-json adapter + curated model catalog | PTY |
+| `gemini` | `gemini` | stream-json adapter + curated model catalog | PTY |
+
+Live run law: one agent at a time in canvas order; completion is the harness exit (exit 0 after output completes, early/non-zero fails, host retries ≤2); Stop kills only the waiting agent; no agent-to-agent transcript piping.
 
 ## Layout
 
 ```
-app/
-├── src/main/        # Electron main process (windows, persistence, harness discovery, update feed)
-├── src/preload/     # Sandboxed preload bridge
-├── src/renderer/    # React UI (chat, graph, timeline, execution, studio, memory)
-├── src/run-host/    # Utility process: PTY sessions, harness turns, workspace copies
-├── src/memory-host/ # Utility process: SQLite, provider probes, CLI ask
-├── src/shared/      # TypeBox contracts and shared logic
-├── e2e/             # Playwright specs + visual baselines
-└── fixtures/        # Mock run scripts (packaged as resources)
-design/ui/           # Signed-off UI reference
-docs/implementation/ # Architecture and implementation notes
-docs/product/        # Workflow packages, runtime, Studio/Runner, marketplace thesis
+engine/            Bun-compiled engine (protocol server, PTY, run, harness, fs, studio, chat, workflow, memory, ui-host, features)
+renderer/          React 19 + MobX UI, Vite build, loopback bridge
+packages/contracts Shared TypeBox contracts + protocol envelopes
+src-tauri/         Tauri 2 Rust shell, supervisor, prefs, capabilities, updater
+e2e/               Playwright browser E2E fixtures + specs + visual baselines
+fixtures/          Deterministic mock scripts and bundled workflow packages
+scripts/           sidecar build, smoke tests, audit/check/test/ratchet/format/release, workflow CLI
+docs/rewrite/      Architecture, migration plan, research, ADR log (implementation reference)
+docs/implementation/ Historical pre-rewrite architecture notes
 ```
-
-Read [`docs/implementation/00-architecture.md`](docs/implementation/00-architecture.md) before changing a surface, and [`docs/product/00-thesis.md`](docs/product/00-thesis.md) for product direction.
-
-## Packaging and updates
-
-`npm run dist` produces an arm64 DMG/zip when signing env vars (`CSC_NAME`, `CSC_LINK`, `APPLE_ID`, …) are present; see `app/scripts/prepare-release.sh` for the release runbook. Mock fixtures are packaged under `resources/fixtures/`. The auto-update feed is configured in `app/electron-builder.yml` and can be overridden at runtime with `ULTRA_UPDATE_FEED`.
-
-## License
-
-MIT. See [`LICENSE`](LICENSE).

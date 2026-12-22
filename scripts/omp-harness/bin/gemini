@@ -1,0 +1,16 @@
+#!/usr/bin/env node
+// Gemini CLI stream-json shim backed by omp + GLM. The app passes the prompt as
+// the final argv token: `gemini -p --output-format stream-json <prompt>`.
+import { ask } from "../lib/omp.mjs";
+
+const args = process.argv.slice(2);
+const prompt = args.length > 0 ? args[args.length - 1] : "";
+try {
+  const text = ask(prompt);
+  process.stdout.write(`${JSON.stringify({ type: "result", subtype: "success", is_error: false, result: text })}\n`);
+} catch (err) {
+  process.stdout.write(
+    `${JSON.stringify({ type: "result", subtype: "error", is_error: true, result: String(err instanceof Error ? err.message : err).slice(0, 500) })}\n`,
+  );
+  process.exitCode = 1;
+}

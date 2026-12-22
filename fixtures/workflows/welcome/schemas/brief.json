@@ -1,0 +1,11 @@
+{
+  "type": "object",
+  "required": ["action", "values"],
+  "properties": {
+    "action": { "type": "string" },
+    "values": { "type": "object" },
+    "notes": { "type": "string" },
+    "submittedAt": { "type": "number" },
+    "submittedBy": { "type": "string" }
+  }
+}
